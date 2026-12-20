@@ -1,0 +1,303 @@
+#include "Race.h"
+#include <string.h>
+#include <math.h>
+#include <stdio.h>
+
+// EA F1 25 UDP v3. Offsets are packed, little endian. Never cast unaligned bytes.
+static const int sizes[12] = {[1]=753,[2]=1285,[3]=45,[6]=1352,[7]=1239,[10]=1041,[11]=1460};
+static uint16_t u16(const uint8_t *p){return (uint16_t)(p[0]+256u*p[1]);}
+static unsigned u32(const uint8_t *p){return u16(p)+((uint32_t)u16(p+2)<<16);}
+static float real32(const uint8_t *p){
+    uint32_t bits=u32(p);
+    float x;
+    memcpy(&x,&bits,sizeof x);
+    return x;
+}
+int fresh(const Race *r,int id,double now){
+    return id>=0 && id<12 && r->seen[id]>0 && now>=r->seen[id] && now-r->seen[id]<3;
+}
+static int running(const Race *r,double now){
+    return fresh(r,1,now)&&fresh(r,2,now)&&r->active&&r->race&&!r->paused&&!r->red;
+}
+int windowOK(const Race *r,double now){
+    return running(r,now)&&!r->pit&&!r->caution&&!r->rain&&!r->blocked&&r->lap>0&&
+        r->ideal>=r->lap&&r->ideal<r->total&&(!r->latest||r->latest>=r->ideal);
+}
+static int gapMS(const uint8_t *a){
+    return a[16]<60 && u16(a+14)<60000 ? (int)u16(a+14)+60000*a[16] : 0;
+}
+static void updatePlan(Race *r){
+    if(r->blocked&&!r->pit&&r->ideal>r->lap&&r->ideal!=r->blocked)r->blocked=0;
+}
+static int session(Race *r,const uint8_t *p,double now){
+    int previous=r->caution, suppress=r->paused||r->rain||r->caution;
+    r->total=p[32]; r->race=p[35]>=15&&p[35]<=17; r->formula=p[37];
+    r->paused=p[43]||p[44]; r->rain=p[29]>=3; r->caution=p[153];
+    r->ideal=p[682]; r->latest=p[683]; r->rejoin=p[684];
+    updatePlan(r);
+    if(previous!=r->caution)r->returning=0;
+    if(running(r,now)&&previous!=r->caution){
+        if(r->caution==1)return FULL_SC;
+        if(r->caution==2)return VIRTUAL_SC;
+    }
+    return !suppress&&(r->paused||r->caution||r->rain)?CANCEL_CALL:ACCEPT;
+}
+static int laps(Race *r,const uint8_t *p,int index,double now){
+    const uint8_t *a=p+29+57*index;
+    int prev=r->lap, penalty=r->penalty, pit=r->pit, active=r->active;
+    r->lap=a[33];r->pos=a[32];r->pit=a[34];r->active=a[45]==2;
+    r->lastMS=u32(a)==UINT32_MAX?0:u32(a);r->penalty=a[38];
+    r->gap=r->pos>1?gapMS(a):0;
+    r->behind=0;
+    for(int j=0;j<22;j++){
+        const uint8_t *other=p+29+57*j;
+        if(r->pos>0&&other[32]==r->pos+1&&other[45]==2){
+            r->behind=gapMS(other);
+            break;
+        }
+    }
+    // Freeze only the pre-stop target. A new target can arrive while still in pit lane.
+    if(!pit&&(r->pit||(prev>0&&a[35]>r->stops)))r->blocked=r->ideal?r->ideal:-1;
+    updatePlan(r);
+    r->stops=a[35];
+    if(r->lap<prev){
+        r->seen[11]=0;
+        return CANCEL_CALL;
+    }
+    if((r->pit&&!pit)||(!r->active&&active))return CANCEL_CALL;
+    if(!running(r,now)||!active||r->pit)return ACCEPT;
+    if(r->penalty>penalty&&r->penalty<255)return TIME_PENALTY;
+    if(!r->caution&&prev>0&&r->lap==prev+1&&r->lap>r->called&&r->pos>0&&r->pos<=22){
+        r->called=r->lap;
+        return LAP_CALL;
+    }
+    return ACCEPT;
+}
+static int special(Race *r,const uint8_t *p,double now){
+    if(!memcmp(p+29,"FLBK",4)){
+        r->seen[11]=0; r->returning=0;
+        return CANCEL_CALL;
+    }
+    if(!memcmp(p+29,"RDFL",4)){
+        if(r->red)return ACCEPT;
+        int announce=running(r,now);
+        r->red=1;
+        return announce?RED_FLAG:CANCEL_CALL;
+    }
+    if(!memcmp(p+29,"LGOT",4)||(!memcmp(p+29,"SCAR",4)&&p[34]==3)){
+        r->red=0;
+        return ACCEPT;
+    }
+    if(!memcmp(p+29,"SCAR",4)&&p[34]==1&&p[33]==r->caution&&
+       (p[33]==1||p[33]==2)&&!r->returning&&running(r,now)){
+        r->returning=1;
+        return p[33]==1?RETURN_SC:END_VSC;
+    }
+    return ACCEPT;
+}
+int feed(Race *r,const uint8_t *p,int n,double now){
+    if(!r||!p||n<29||!isfinite(now)||now<=0)return 0;
+    if(u16(p)!=2025)return -1;
+    int id=p[6],i=p[27];
+    if(id>=12||!sizes[id])return 0;
+    if(n!=sizes[id]||p[5]!=1||i>=22)return -1;
+    if(id==11&&p[29]!=i)return 0;
+    if(id==3&&memcmp(p+29,"SCAR",4)&&memcmp(p+29,"FLBK",4)&&
+       memcmp(p+29,"LGOT",4)&&memcmp(p+29,"RDFL",4))return 0;
+    uint64_t uid=u32(p+7)|((uint64_t)u32(p+11)<<32);
+    int changed=r->uid!=uid;
+    int reset=changed||r->player!=i;
+    if(changed&&uid&&uid==r->retired)return 0;
+    unsigned f=u32(p+23);
+    if(!changed&&r->seen[id]&&(f<r->frame[id]||(f==r->frame[id]&&id!=3)))return 0;
+    // Commit only after validating the payload, including across session changes.
+    Race next=reset?(Race){.uid=uid,.retired=changed?r->uid:r->retired,.player=i}:*r;
+    const uint8_t *a=p+29;
+    int event=ACCEPT;
+    switch(id){
+    case 1:
+        event=session(&next,p,now);
+        break;
+    case 2:
+        event=laps(&next,p,i,now);
+        break;
+    case 3:
+        event=special(&next,p,now);
+        break;
+    case 6:
+        a+=60*i;
+        next.speed=u16(a); next.drs=a[18]==1;
+        for(int j=0;j<4;j++)next.temp[j]=a[34+j];
+        break;
+    case 7:
+        a+=55*i;
+        next.fuel=real32(a+13); next.allowed=a[22]==1;
+        next.compound=a[26]; next.age=a[27];
+        next.energy=real32(a+37); next.mode=a[41];
+        if(!isfinite(next.energy)||next.energy<0||next.energy>10000000||
+           !isfinite(next.fuel)||fabsf(next.fuel)>1000)return 0;
+        break;
+    case 10: {
+        a+=46*i;
+        float best=-1;
+        for(int j=0;j<4;j++){
+            float w=real32(a+4*j);
+            if(!isfinite(w)||w<0||w>100)return 0;
+            next.tyres[j]=(int)(w+0.5f);
+            if(w>best){best=w;next.wheel=j;}
+        }
+        next.wear=(int)(best+0.5f);
+        if(a[28]>100||a[29]>100)return 0;
+        if(fresh(&next,10,now)&&running(&next,now)&&!next.pit&&
+           (a[28]>next.leftWing||a[29]>next.rightWing))event=WING;
+        next.leftWing=a[28];next.rightWing=a[29];
+        break;
+    }
+    case 11: {
+        int lap=p[32];
+        next.bestMS=0;
+        if(lap>0&&lap<=100&&lap<=p[30]){
+            const uint8_t *record=p+36+14*(lap-1);
+            if((record[13]&1)&&u32(record)!=UINT32_MAX)next.bestMS=u32(record);
+        }
+        break;
+    }
+    }
+    next.seen[id]=now;next.frame[id]=f;
+    *r=next;
+    return reset?CANCEL_CALL:event;
+}
+
+// The Mac receiver and iPhone share these radio rules and short replies.
+int radioLine(const Race *r,int kind,double now,char *out,int capacity){
+    if(capacity<=0||!out)return 0;
+    size_t cap=(size_t)capacity;
+    out[0]=0;
+    if(!r)return 0;
+    const char *wheels[]={"Rear left","Rear right","Front left","Front right"};
+    char plan[100]="",tyre[75]="",battery[64]="",ahead[56]="",behind[56]="";
+    if(windowOK(r,now)){
+        if(r->ideal==r->lap){
+            if(r->rejoin>=1&&r->rejoin<=22)
+                snprintf(plan,sizeof plan,"Planned stop this lap. Estimated rejoin P %d.",r->rejoin);
+            else snprintf(plan,sizeof plan,"Planned stop this lap.");
+        }else if(r->ideal==r->lap+1)snprintf(plan,sizeof plan,"Planned stop next lap.");
+        else snprintf(plan,sizeof plan,"Planned stop lap %d.",r->ideal);
+    }
+    if(fresh(r,10,now))snprintf(tyre,sizeof tyre,"%s %d percent worn.",wheels[r->wheel],r->wear);
+    if(fresh(r,7,now)){
+        if(fresh(r,1,now)&&r->formula==0&&r->energy<=4000000)
+            snprintf(battery,sizeof battery,"Battery about %.0f percent.",r->energy/40000.0);
+        else snprintf(battery,sizeof battery,"Energy %.2f megajoules.",r->energy/1e6);
+    }
+    if(fresh(r,2,now)){
+        if(r->gap>0)snprintf(ahead,sizeof ahead,"%.2f ahead.",r->gap/1000.);
+        if(r->behind>0)snprintf(behind,sizeof behind,"%.2f behind.",r->behind/1000.);
+    }
+    switch(kind){
+    case FULL_SC:return snprintf(out,cap,"Safety car.");
+    case VIRTUAL_SC:return snprintf(out,cap,"Virtual safety car.");
+    case RETURN_SC:return snprintf(out,cap,"Safety car coming in.");
+    case END_VSC:return snprintf(out,cap,"Virtual safety car ending.");
+    case RED_FLAG:return snprintf(out,cap,"Red flag.");
+    case TIME_PENALTY:
+        if(fresh(r,2,now))return snprintf(out,cap,"Time penalties now %d seconds.",r->penalty);
+        break;
+    case WING:case REQUEST_DAMAGE:
+        if(fresh(r,10,now))return snprintf(out,cap,"Front wing damage. Left %d, right %d percent.",r->leftWing,r->rightWing);
+        break;
+    case REQUEST_PLAN:
+        if(*plan)return snprintf(out,cap,"%s",plan);
+        if(fresh(r,1,now)&&(r->rain||r->caution||r->red))return snprintf(out,cap,"Conditions changed. Check strategy in game.");
+        return snprintf(out,cap,"No confirmed pit window.");
+    case REQUEST_ERS:
+        if(*battery)return snprintf(out,cap,"%s",battery);
+        break;
+    case REQUEST_TYRES:
+        if(*tyre)return snprintf(out,cap,"%s Rear pair %d and %d.",tyre,r->tyres[0],r->tyres[1]);
+        break;
+    case REQUEST_GAPS:
+        if(*ahead||*behind)return snprintf(out,cap,"%s %s",ahead,behind);
+        break;
+    case REQUEST_PACE:
+        if(fresh(r,2,now)&&r->lastMS){
+            if(fresh(r,11,now)&&r->bestMS)
+                return snprintf(out,cap,"Last lap %.2f seconds. Best %.2f.",r->lastMS/1000.,r->bestMS/1000.);
+            return snprintf(out,cap,"Last lap %.2f seconds.",r->lastMS/1000.);
+        }
+        break;
+    case LAP_CALL:case REQUEST_STATUS:
+        if(fresh(r,2,now)&&r->lap>0&&r->pos>0&&r->pos<=22){
+            if(kind==LAP_CALL&&!running(r,now))return 0;
+            if(*plan&&r->ideal<=r->lap+1)return snprintf(out,cap,"Lap %d, P %d. %s",r->lap,r->pos,plan);
+            if(fresh(r,1,now)&&r->lap==r->total)return snprintf(out,cap,"Final lap. P %d. %s %s",r->pos,behind,battery);
+            return snprintf(out,cap,"Lap %d, P %d. %s %s",r->lap,r->pos,*ahead?ahead:behind,tyre);
+        }
+        break;
+    default:return 0;
+    }
+    return snprintf(out,cap,"Data unavailable.");
+}
+
+// 36 seconds at 10 ticks per second. Use the exact same parser as a live race.
+static void put32(uint8_t *p,unsigned x){for(int j=0;j<4;j++)p[j]=(uint8_t)(x>>(j*8));}
+static void putFloat(uint8_t *p,float x){uint32_t u;memcpy(&u,&x,4);put32(p,u);}
+int demoPacket(int t,int id,uint8_t *p,int cap){
+    if(!p||t<0||t>=360||id<0||id>=12||!sizes[id]||cap<sizes[id])return 0;
+    if(id==3&&t!=130)return 0;
+    int n=sizes[id];
+    memset(p,0,n); p[0]=233;p[1]=7;p[2]=25;p[5]=1;p[6]=(uint8_t)id;p[7]=42;p[28]=255;
+    put32(p+23,(unsigned)t);
+    uint8_t *a=p+29;
+    switch(id){
+    case 1:p[32]=15;p[35]=15;p[153]=t>=90&&t<160;p[682]=5;p[683]=6;p[684]=12;break;
+    case 2:
+        a[32]=6;a[33]=(uint8_t)(3+t/180);a[45]=2;
+        put32(a,t<180?87921:87700);
+        put32(a+14,2500-4*t);
+        a[57+32]=7;a[57+45]=2;put32(a+57+14,1230+t);
+        if(t>=300)a[38]=5;
+        break;
+    case 3:memcpy(a,"SCAR",4);a[4]=a[5]=1;break;
+    case 6:put32(a,110+t%170);for(int j=0;j<4;j++)a[34+j]=(uint8_t)(95+j);break;
+    case 7:a[26]=17;a[27]=(uint8_t)(2+t/180);putFloat(a+37,2560000-1500*t);putFloat(a+13,0.7f);break;
+    case 10:for(int j=0;j<4;j++)putFloat(a+j*4,30-j*3+t/100.f);
+        if(t>=240)a[28]=18;
+        break;
+    case 11:p[30]=3;p[32]=1;put32(p+36,87500);p[49]=1;break;
+    }
+    return n;
+}
+
+int nextAlert(AlertQueue *q,const Race *r,int event,double now){
+    if(q->session!=r->uid || q->player!=r->player){
+        *q=(AlertQueue){.session=r->uid,.player=r->player};
+    }
+    if(event==CANCEL_CALL || !running(r,now) || r->pit){
+        q->wingUntil=q->penaltyUntil=0;
+    }
+    if(event>=FULL_SC && event<=RED_FLAG){
+        q->holdUntil=now+2;
+        return event;
+    }
+    if(event==WING){
+        q->wingUntil=now+7;
+        q->left=r->leftWing;
+        q->right=r->rightWing;
+    }else if(event==TIME_PENALTY){
+        q->penaltyUntil=now+7;
+        q->seconds=r->penalty;
+    }
+    if(q->holdUntil>now || !running(r,now) || r->pit)return 0;
+    if(q->wingUntil>now && fresh(r,10,now) && q->left==r->leftWing && q->right==r->rightWing){
+        q->wingUntil=0;
+        q->holdUntil=now+3.3;
+        return WING;
+    }
+    if(q->penaltyUntil>now && q->seconds==r->penalty){
+        q->penaltyUntil=0;
+        q->holdUntil=now+2.6;
+        return TIME_PENALTY;
+    }
+    return 0;
+}

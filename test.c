@@ -1,0 +1,41 @@
+#include "Race.h"
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+int main(void){
+    Race s={0};
+    uint8_t p[1352]={233,7,[5]=1,[7]=1,[27]=2};
+    uint8_t *l=p+29+2*57;
+    double t=10;
+    #define send(id,size) (p[6]=id,++p[23],feed(&s,p,size,t))
+    p[32]=20;p[35]=15;p[682]=5;
+    assert(send(1,753)==3);
+    l[32]=6;l[33]=3;l[45]=2;l[14]=250;l[15]=1;
+    assert(send(2,1285)==1&&s.gap==506);
+    l[33]++;
+    assert(send(2,1285)==2&&windowOK(&s,t));
+    assert(feed(&s,p,1285,t)==0&&send(2,1285)==1);
+    l[0]=0x94;l[1]=0x56;l[2]=1;l[38]=10;
+    assert(send(2,1285)==TIME_PENALTY&&s.lastMS==87700&&s.penalty==10);
+    p[153]=1;assert(send(1,753)==4&&!windowOK(&s,t));
+    assert(send(1,753)==1);
+    p[153]=2;assert(send(1,753)==5);
+    l[33]++;assert(send(2,1285)==1);
+    l[33]--;assert(send(2,1285)==3);
+    p[153]=0;assert(send(1,753)==1);
+    p[29]=4;assert(send(1,753)==3&&!windowOK(&s,t));p[29]=0;
+    p[682]=0;assert(send(1,753)==1&&!windowOK(&s,t));
+    p[682]=5;assert(send(1,753)==1);
+    l[34]=1;assert(send(2,1285)==3&&!windowOK(&s,t));
+    l[34]=0;assert(send(2,1285)==1&&!windowOK(&s,t));
+    p[682]=12;assert(send(1,753)==1&&windowOK(&s,t));
+    l[33]=3;assert(send(2,1285)==3);l[33]=4;assert(send(2,1285)==1);
+    t+=3;assert(!windowOK(&s,t));l[33]++;assert(send(2,1285)==1);
+    memset(p+29,0,1323);
+    float value=42;memcpy(p+29+92+8,&value,4);
+    assert(send(10,1041)==1&&s.wheel==2&&s.wear==42&&s.tyres[2]==42);
+    p[149]=99;assert(send(6,1352)==1&&s.speed==99);
+    assert(send(2,1284)==-1);p[27]=22;assert(send(2,1285)==-1);
+    p[27]=0;p[7]=2;assert(send(1,753)==3&&!s.lap);
+    puts("Race tests passed");
+}

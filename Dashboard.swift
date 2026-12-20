@@ -1,0 +1,160 @@
+import SwiftUI
+
+struct Board {
+    var connected = false
+    var position = "—", lap = "—", speed = "—", last = "—", best = "—"
+    var ahead = "—", behind = "—", battery = "—", drs = "—", fuel = "—"
+    var front = "—", rear = "—", compound = "Tires", wing = "—"
+    var flag = "", penalty = "", plan = "No confirmed pit window"
+    init() {}
+    init(_ input: Race, _ time: Double) {
+        var r = input
+        let session = fresh(&r,1,time) != 0
+        let status = fresh(&r,7,time) != 0
+        let telemetry = fresh(&r,6,time) != 0
+        connected = fresh(&r,2,time) != 0
+        if connected {
+            if r.pos > 0 && r.pos <= 22 { position = "P\(r.pos)" }
+            lap = session && r.total > 0 ? "\(r.lap) / \(r.total)" : "\(r.lap)"
+            if r.gap > 0 { ahead = String(format:"%.3f", Double(r.gap)/1000) }
+            if r.behind > 0 { behind = String(format:"%.3f", Double(r.behind)/1000) }
+            if r.penalty > 0 && r.penalty < 255 { penalty = "+\(r.penalty)s time penalties" }
+            last = Self.clock(r.lastMS)
+            if r.pit != 0 { flag = "In pit lane" }
+        }
+        if fresh(&r,11,time) != 0 { best = Self.clock(r.bestMS) }
+        if session {
+            if r.rain != 0 { flag = "Rain" }
+            if r.caution == 1 { flag = r.returning == 1 ? "Safety car coming in" : "Safety car" }
+            if r.caution == 2 { flag = r.returning == 1 ? "VSC ending" : "Virtual safety car" }
+            if r.caution == 3 { flag = "Formation lap" }
+            if r.paused != 0 { flag = "Paused or spectating" }
+            if r.red != 0 { flag = "Red flag" }
+        }
+        if windowOK(&r,time) != 0 {
+            plan = "Game pit plan   L\(r.ideal)"
+            if (1...22).contains(r.rejoin) { plan += "   ·   Est. P\(r.rejoin)" }
+        }
+        if telemetry { speed = "\(r.speed)" }
+        if status {
+            let names = [16:"Soft",17:"Medium",18:"Hard",7:"Intermediate",8:"Wet"]
+            if let name = names[Int(r.compound)] { compound = "\(name)  ·  \(r.age) laps" }
+            battery = session && r.formula == 0 && r.energy <= 4000000
+                ? String(format:"≈%.0f%%",Double(r.energy)/40000)
+                : String(format:"%.2f MJ",Double(r.energy)/1e6)
+            fuel = String(format:"%+.2f",Double(r.fuel))
+            drs = r.allowed != 0 ? "Allowed" : "Off"
+        }
+        if telemetry && r.drs != 0 { drs = "Open" }
+        if fresh(&r,10,time) != 0 {
+            let w = r.tyres, t = r.temp
+            front = "\(w.2)%   /   \(w.3)%"
+            rear = "\(w.0)%   /   \(w.1)%"
+            if telemetry {
+                front += "     \(t.2)° / \(t.3)°"
+                rear += "     \(t.0)° / \(t.1)°"
+            }
+            wing = "\(r.leftWing)%   /   \(r.rightWing)%"
+        }
+    }
+    static func clock(_ raw: UInt32) -> String {
+        guard raw > 0 && raw != UInt32.max else { return "—" }
+        let ms = Int(raw)
+        return String(format:"%d:%02d.%03d", ms/60000, (ms/1000)%60, ms%1000)
+    }
+}
+
+struct Dashboard: View {
+    @ObservedObject var radio: Radio
+    private var b: Board { radio.board }
+    private let lime = Color(red:0.76,green:0.98,blue:0.35)
+    private let tile = Color(white:0.105)
+    private func metric(_ name: String, _ value: String) -> some View {
+        VStack(alignment:.leading,spacing:5) {
+            Text(name).font(.caption).foregroundStyle(.secondary)
+            Text(value).font(.title3.bold().monospacedDigit()).lineLimit(1).minimumScaleFactor(0.65)
+        }.frame(maxWidth:.infinity,alignment:.leading).padding(11)
+            .background(tile,in:RoundedRectangle(cornerRadius:12))
+    }
+    private var connection: some View {
+        VStack(alignment:.leading,spacing:10) {
+            Text("PS5   /   UDP DESTINATION").font(.caption.bold()).foregroundStyle(lime)
+            Text("\(radio.ip)   ·   20777").font(.title2.bold().monospacedDigit()).textSelection(.enabled)
+            Text("In F1 25, open Telemetry Settings. Turn UDP on and broadcast off. Enter this address and port. Choose 2025 at 20 Hz, then start driving.")
+                .font(.subheadline).foregroundStyle(.secondary)
+            Button("Run 36-second demo") { radio.start(simulated:true) }
+                .buttonStyle(.borderedProminent).tint(lime).foregroundColor(.black)
+        }.frame(maxWidth:.infinity,alignment:.leading).padding().background(tile,in:RoundedRectangle(cornerRadius:16))
+    }
+    private var dataPanel: some View {
+        VStack(spacing:8) {
+            if !b.flag.isEmpty { Text(b.flag).bold().foregroundColor(.orange) }
+            if !b.penalty.isEmpty { Text(b.penalty).foregroundColor(.orange) }
+            HStack { metric("Position",b.position); metric("Lap",b.lap); metric("km/h",b.speed) }
+            HStack { metric("Ahead · s",b.ahead); metric("Behind · s",b.behind) }
+            HStack { metric("Last lap",b.last); metric("Best lap",b.best) }
+            HStack { metric("ERS",b.battery); metric("DRS",b.drs); metric("Fuel · laps",b.fuel) }
+            Text(b.plan).font(.headline).foregroundStyle(lime).padding(.vertical,4)
+            VStack(alignment:.leading,spacing:9) {
+                Text(b.compound).bold()
+                Text("Left / right   ·   Wear and inner °C").font(.caption).foregroundStyle(.secondary)
+                LabeledContent("Front",value:b.front)
+                LabeledContent("Rear",value:b.rear)
+                LabeledContent("Wing damage",value:b.wing)
+            }.font(.subheadline.monospacedDigit()).padding().background(tile,in:RoundedRectangle(cornerRadius:14))
+        }
+    }
+    private var controls: some View {
+        VStack(alignment:.leading,spacing:10) {
+            HStack {
+                Button(radio.listening ? "Listening…  Cancel" : "Ask engineer") { radio.ask() }
+                    .buttonStyle(.borderedProminent).tint(lime).foregroundColor(.black)
+                Spacer()
+                Toggle("Mute",isOn:$radio.muted).fixedSize()
+            }
+            if !radio.prompt.isEmpty { Text(radio.prompt).font(.caption) }
+            LazyVGrid(columns:[GridItem(.adaptive(minimum:77))]) {
+                ForEach(Question.allCases,id:\.rawValue) { q in
+                    Button(q.title) { radio.answer(q.rawValue,urgent:true) }
+                        .buttonStyle(.bordered).font(.subheadline)
+                }
+            }
+            if let latest = radio.transcript.first {
+                Text(latest).font(.headline).frame(maxWidth:.infinity,alignment:.leading)
+                    .padding().background(lime.opacity(0.11),in:RoundedRectangle(cornerRadius:12))
+            }
+            ForEach(Array(radio.transcript.indices.dropFirst()),id:\.self) { i in
+                if radio.transcript.indices.contains(i) {
+                    Text(radio.transcript[i]).font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+    var body: some View {
+        ScrollView {
+            VStack(alignment:.leading,spacing:16) {
+                HStack {
+                    Text("APEX  /  RADIO").font(.headline.bold()).tracking(1)
+                    Spacer()
+                    Text(radio.status).font(.subheadline.bold()).foregroundColor(radio.demo ? .orange : lime)
+                }
+                if radio.demo {
+                    Button("Exit demo and connect PS5") { radio.start() }.buttonStyle(.bordered)
+                } else if !b.connected { connection }
+                if b.connected { dataPanel }
+                controls
+                Divider()
+                HStack {
+                    Button("Test voice") { radio.say("Radio check. Loud and clear.",urgent:true) }.disabled(radio.muted)
+                    Button("Restart") { radio.start() }
+                    Button(radio.recording ? "Save" : "Record") { radio.toggle() }.disabled(radio.demo)
+                }.buttonStyle(.bordered).font(.subheadline)
+                if !radio.note.isEmpty { Text(radio.note).font(.caption) }
+                Text(radio.diagnostics).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                if b.connected && !radio.demo { Text("UDP   \(radio.ip)   ·   20777").font(.caption) }
+                Text("Keep Apex open. Tap Ask and say one topic, or select a button. No cloud connection required.")
+                    .font(.footnote).foregroundStyle(.secondary)
+            }.padding(18)
+        }.background(Color(white:0.045)).tint(lime)
+    }
+}
