@@ -6,6 +6,39 @@ static int failures;
 #define check(test) do {if(!(test)){printf("FAIL %d: %s\n",__LINE__,#test);failures++;}} while(0)
 
 int main(void){
+    Race projection={0};
+    uint8_t field[1460];
+    int nfield=demoPacket(0,2,field,sizeof field);
+    uint8_t *driver=field+29, *rival=driver+114;
+    driver[37]=1;
+    rival[0]=0x80;rival[1]=0x38;rival[2]=1; // 80000 ms
+    for(int j=0;j<3;j++){
+        uint8_t *car=driver+57*(j+3);
+        car[32]=(uint8_t)(7+j);car[33]=3;car[45]=2;
+        car[14]=0x10;car[15]=0x27; // 10s intervals
+    }
+    driver[57+45]=0;
+    feed(&projection,field,nfield,1);
+    check(projection.rivalCar==3&&projection.rivalLastMS==80000);
+    check(projection.resultStatus==2&&projection.invalidLap&&projection.rivalLap==3);
+    check(!projection.trafficPosition);
+    setPitLoss(&projection,22000);
+    check(projection.trafficPosition==8&&projection.trafficAheadMS==2000&&projection.trafficBehindMS==8000);
+    setPitLoss(&projection,10000);
+    check(projection.trafficPosition==6&&projection.trafficBehindMS==0&&projection.trafficAheadMS==10900);
+    setPitLoss(&projection,31000);
+    check(!projection.trafficPosition&&projection.trafficBehindMS==-1);
+    setPitLoss(&projection,22000);
+    field[23]++;driver[57*4+34]=1;rival[33]=4;
+    feed(&projection,field,nfield,2);
+    check(!projection.trafficPosition&&projection.rivalCar==3&&!projection.aheadCar);
+    field[23]++;driver[57*4+34]=0;rival[33]=3;
+    feed(&projection,field,nfield,3);
+    check(projection.trafficPosition==8);
+    field[23]++;field[7]++;
+    feed(&projection,field,nfield,4);
+    check(!projection.pitLossMS&&!projection.trafficPosition);
+
     Race battle={0};
     uint8_t lap[1460];
     int size=demoPacket(1,2,lap,sizeof lap);

@@ -51,10 +51,37 @@ static int session(Race *r,const uint8_t *p,double now){
     }
     return !suppress&&(r->paused||r->caution||r->rain)?CANCEL_CALL:ACCEPT;
 }
+// Project a stop against the current train, holding every other car fixed.
+// Stop at the first missing interval. Never invent the back of the grid.
+void setPitLoss(Race *r,int lossMS){
+    r->pitLossMS=lossMS>=5000&&lossMS<=90000?lossMS:0;
+    r->trafficPosition=0;
+    r->trafficAheadMS=r->trafficBehindMS=-1;
+    if(!r->pitLossMS||r->pos<1||r->pos>22||!r->active||r->pit)return;
+    int delta=lossMS;
+    for(int pos=r->pos+1;pos<=22;pos++){
+        int gap=r->intervals[pos];
+        if(gap<=0)return;
+        if(gap>=delta){
+            r->trafficPosition=pos-1;
+            r->trafficBehindMS=gap-delta;
+            // The car already ahead would be farther away by the pit loss.
+            if(pos==r->pos+1){
+                if(r->aheadCar)r->trafficAheadMS=r->gap+lossMS;
+            }else r->trafficAheadMS=delta;
+            return;
+        }
+        delta-=gap;
+    }
+}
 static int laps(Race *r,const uint8_t *p,int index,double now){
     const uint8_t *a=p+29+57*index;
     int prev=r->lap, penalty=r->penalty, pit=r->pit, active=r->active;
     r->lap=a[33];r->pos=a[32];r->pit=a[34];r->active=a[45]==2;
+    r->resultStatus=a[45]; r->invalidLap=a[37]!=0;
+    r->rivalCar=r->rivalLap=r->rivalLastMS=r->rivalStops=r->rivalInvalid=0;
+    memset(r->intervals,0,sizeof r->intervals);
+    int counts[23]={0};
     r->lastMS=u32(a)==UINT32_MAX?0:u32(a);r->penalty=a[38];
     r->gap=r->pos>1?gapMS(a):0;
     r->behind=0;
@@ -66,7 +93,18 @@ static int laps(Race *r,const uint8_t *p,int index,double now){
         // Only compare active rivals on the same lap and outside pit lane.
         // Keep raw gap readouts separate from this stricter trend check.
         int comparable=other[33]==r->lap&&!other[34];
+        int pos=other[32];
+        if(pos>r->pos&&pos<=22){
+            counts[pos]++;
+            r->intervals[pos]=counts[pos]==1&&comparable?gapMS(other):0;
+        }
         if(r->pos>1&&other[32]==r->pos-1){
+            if(!other[34]){
+                r->rivalCar=j+1; r->rivalLap=other[33];
+                unsigned ms=u32(other);
+                r->rivalLastMS=ms>0&&ms<3600000?(int)ms:0;
+                r->rivalStops=other[35]; r->rivalInvalid=other[37]!=0;
+            }
             fronts++;
             if(comparable&&r->gap)r->aheadCar=j+1;
         }
@@ -76,7 +114,10 @@ static int laps(Race *r,const uint8_t *p,int index,double now){
             if(comparable&&r->behind)r->behindCar=j+1;
         }
     }
-    if(fronts!=1)r->aheadCar=0;
+    if(fronts!=1){
+        r->aheadCar=r->rivalCar=r->rivalLap=r->rivalLastMS=r->rivalStops=r->rivalInvalid=0;
+    }
+    setPitLoss(r,r->pitLossMS);
     if(rears!=1)r->behindCar=r->behind=0;
     // Freeze only the pre-stop target. A new target can arrive while still in pit lane.
     if(!pit&&(r->pit||(prev>0&&a[35]>r->stops)))r->blocked=r->ideal?r->ideal:-1;
@@ -169,6 +210,7 @@ int feed(Race *r,const uint8_t *p,int n,double now){
         for(int j=0;j<4;j++){
             float w=real32(a+4*j);
             if(!isfinite(w)||w<0||w>100)return 0;
+            next.wearExact[j]=w;
             next.tyres[j]=(int)(w+0.5f);
             if(w>best){best=w;next.wheel=j;}
         }
