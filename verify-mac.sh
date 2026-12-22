@@ -10,6 +10,8 @@ xcrun swiftc -import-objc-header Race.h Strategy.swift StrategyTests.swift Deriv
 DerivedData/StrategyTests
 xcrun swiftc Commands.swift CommandTests.swift -o DerivedData/CommandTests
 DerivedData/CommandTests
+xcrun swiftc Voice.swift VoiceTests.swift -o DerivedData/VoiceTests
+DerivedData/VoiceTests
 xcodebuild -project Apex.xcodeproj -scheme Apex -configuration Debug \
   -destination 'generic/platform=iOS' -derivedDataPath "$PWD/DerivedData" \
   CODE_SIGNING_ALLOWED=NO build

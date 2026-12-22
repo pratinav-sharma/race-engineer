@@ -29,7 +29,7 @@ final class Radio: ObservableObject {
     @Published var muted = false { didSet { if muted { silence() } } }
     @Published var recording = false
     @Published var note = ""
-    let voice = AVSpeechSynthesizer()
+    let voice = EngineerVoice()
     var listener: NWListener?
     var peers = [ObjectIdentifier:NWConnection]()
     var race = Race()
@@ -70,10 +70,6 @@ final class Radio: ObservableObject {
     private var addressUntil = 0.0
     private var micAfter = 0.0
     private var pendingLap: (lap: Int32, expires: Double)?
-    private lazy var engineerVoice = AVSpeechSynthesisVoice.speechVoices()
-        .filter { $0.language.hasPrefix("en-") && $0.gender == .male }
-        .max { $0.quality.rawValue < $1.quality.rawValue }
-        ?? AVSpeechSynthesisVoice(language: "en-GB")
     @Published var transcript = [String]()
     @Published var diagnostics = ""
     @Published var prompt = ""
@@ -98,7 +94,7 @@ final class Radio: ObservableObject {
     }
     func silence() {
         pendingLap = nil
-        voice.stopSpeaking(at: .immediate)
+        voice.stop()
         pauseMic()
         micAfter = now + 0.4
     }
@@ -115,9 +111,7 @@ final class Radio: ObservableObject {
             let audio = AVAudioSession.sharedInstance()
             if !handsFree { try audio.setCategory(.playback, options: [.mixWithOthers]) }
             try audio.setActive(true)
-            let u = AVSpeechUtterance(string: message)
-            u.voice = engineerVoice
-            voice.speak(u)
+            try voice.speak(message)
         } catch { note = error.localizedDescription }
     }
     func answer(_ kind: Int32, urgent: Bool) {

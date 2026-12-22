@@ -150,6 +150,9 @@ struct Dashboard: View {
                 } else if !b.connected { connection }
                 if b.connected { dataPanel }
                 controls
+                VoiceSettings(voice: radio.voice) {
+                    radio.say("Radio check. Loud and clear.",urgent:true)
+                }
                 Divider()
                 HStack {
                     Button("Test voice") { radio.say("Radio check. Loud and clear.",urgent:true) }.disabled(radio.muted)
