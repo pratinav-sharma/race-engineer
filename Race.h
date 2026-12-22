@@ -6,6 +6,7 @@ typedef struct {
     uint32_t frame[12];
     double seen[12], busyUntil;
     int lap, pos, pit, gap, behind, speed, total, ideal, latest, rejoin;
+    int aheadCar, behindCar; // One-based car slots for comparable gaps. Zero means unknown.
     int race, paused, caution, rain, active, blocked, stops, wheel, wear;
     int player, called, penalty, tyres[4], temp[4], leftWing, rightWing;
     int compound, age, drs, allowed, mode, returning, red, formula;

@@ -58,13 +58,26 @@ static int laps(Race *r,const uint8_t *p,int index,double now){
     r->lastMS=u32(a)==UINT32_MAX?0:u32(a);r->penalty=a[38];
     r->gap=r->pos>1?gapMS(a):0;
     r->behind=0;
+    r->aheadCar=r->behindCar=0;
+    int fronts=0, rears=0;
     for(int j=0;j<22;j++){
         const uint8_t *other=p+29+57*j;
-        if(r->pos>0&&other[32]==r->pos+1&&other[45]==2){
+        if(other[45]!=2||r->pos<1||r->pos>22)continue;
+        // Only compare active rivals on the same lap and outside pit lane.
+        // Keep raw gap readouts separate from this stricter trend check.
+        int comparable=other[33]==r->lap&&!other[34];
+        if(r->pos>1&&other[32]==r->pos-1){
+            fronts++;
+            if(comparable&&r->gap)r->aheadCar=j+1;
+        }
+        if(r->pos<22&&other[32]==r->pos+1){
+            rears++;
             r->behind=gapMS(other);
-            break;
+            if(comparable&&r->behind)r->behindCar=j+1;
         }
     }
+    if(fronts!=1)r->aheadCar=0;
+    if(rears!=1)r->behindCar=r->behind=0;
     // Freeze only the pre-stop target. A new target can arrive while still in pit lane.
     if(!pit&&(r->pit||(prev>0&&a[35]>r->stops)))r->blocked=r->ideal?r->ideal:-1;
     updatePlan(r);
@@ -268,7 +281,9 @@ int demoPacket(int t,int id,uint8_t *p,int cap){
         a[32]=6;a[33]=(uint8_t)(3+t/180);a[45]=2;
         put32(a,t<180?87921:87700);
         // Early demo gives the strategist a close, dry battle before the safety car.
-        put32(a+14,t<90?900-3*t:2500-4*t);
+        put32(a+14,t<90?900-5*t:2500-4*t);
+        a[57+33]=a[2*57+33]=a[33];
+        a[2*57+32]=5;a[2*57+45]=2;
         a[57+32]=7;a[57+45]=2;put32(a+57+14,1230+t);
         if(t>=300)a[38]=5;
         break;

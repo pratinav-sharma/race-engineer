@@ -6,6 +6,26 @@ static int failures;
 #define check(test) do {if(!(test)){printf("FAIL %d: %s\n",__LINE__,#test);failures++;}} while(0)
 
 int main(void){
+    Race battle={0};
+    uint8_t lap[1460];
+    int size=demoPacket(1,2,lap,sizeof lap);
+    feed(&battle,lap,size,1);
+    check(battle.aheadCar==3&&battle.behindCar==2);
+    uint8_t *rear=lap+29+57, *front=rear+57;
+    front[34]=1;rear[33]--;lap[23]++;
+    feed(&battle,lap,size,1.1);
+    check(!battle.aheadCar&&!battle.behindCar&&battle.behind==1231);
+    front[34]=0;rear[33]++;lap[23]++;
+    memcpy(front+57,front,57);memcpy(front+114,rear,57);
+    feed(&battle,lap,size,1.2);
+    check(!battle.aheadCar&&!battle.behindCar&&!battle.behind);
+    front[45]=rear[45]=0;lap[23]++;
+    feed(&battle,lap,size,1.3);
+    check(battle.aheadCar==4&&battle.behindCar==5);
+    memset(lap+29+14,0,3);memset(front+114+14,0,3);lap[23]++;
+    feed(&battle,lap,size,1.4);
+    check(!battle.aheadCar&&!battle.behindCar);
+
     Race r={0};
     uint8_t p[1460];
     int n=demoPacket(0,1,p,sizeof p);
