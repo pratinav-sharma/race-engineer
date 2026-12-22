@@ -35,6 +35,15 @@ int main(void){
     float value=42;memcpy(p+29+92+8,&value,4);
     assert(send(10,1041)==1&&s.wheel==2&&s.wear==42&&s.tyres[2]==42);
     p[149]=99;assert(send(6,1352)==1&&s.speed==99);
+    assert(radioClear(&s,t)&&!radioClear(&s,t+0.4));
+    float input=-0.5f;
+    memcpy(p+149+6,&input,4);
+    assert(send(6,1352)==1&&!radioClear(&s,t));
+    memset(p+149+6,0,4);
+    t+=0.2;assert(send(6,1352)==1&&!radioClear(&s,t));
+    t+=0.4;assert(send(6,1352)==1&&radioClear(&s,t));
+    input=0.8f;memcpy(p+149+10,&input,4);
+    assert(send(6,1352)==1&&!radioClear(&s,t));
     assert(send(2,1284)==-1);p[27]=22;assert(send(2,1285)==-1);
     p[27]=0;p[7]=2;assert(send(1,753)==3&&!s.lap);
     puts("Race tests passed");

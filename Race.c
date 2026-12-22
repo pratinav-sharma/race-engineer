@@ -16,6 +16,10 @@ static float real32(const uint8_t *p){
 int fresh(const Race *r,int id,double now){
     return id>=0 && id<12 && r->seen[id]>0 && now>=r->seen[id] && now-r->seen[id]<3;
 }
+// Wait for settled steering and braking, and never infer a straight from lost telemetry.
+int radioClear(const Race *r,double now){
+    return fresh(r,6,now) && now-r->seen[6]<0.35 && now>=r->busyUntil;
+}
 static int running(const Race *r,double now){
     return fresh(r,1,now)&&fresh(r,2,now)&&r->active&&r->race&&!r->paused&&!r->red;
 }
@@ -124,11 +128,15 @@ int feed(Race *r,const uint8_t *p,int n,double now){
     case 3:
         event=special(&next,p,now);
         break;
-    case 6:
+    case 6: {
         a+=60*i;
+        float steer=real32(a+6), brake=real32(a+10);
+        if(!isfinite(steer)||!isfinite(brake)||fabsf(steer)>0.18f||brake>0.15f||brake<0)
+            next.busyUntil=now+0.55;
         next.speed=u16(a); next.drs=a[18]==1;
         for(int j=0;j<4;j++)next.temp[j]=a[34+j];
         break;
+    }
     case 7:
         a+=55*i;
         next.fuel=real32(a+13); next.allowed=a[22]==1;

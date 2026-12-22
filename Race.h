@@ -4,7 +4,7 @@
 typedef struct {
     uint64_t uid, retired;
     uint32_t frame[12];
-    double seen[12];
+    double seen[12], busyUntil;
     int lap, pos, pit, gap, behind, speed, total, ideal, latest, rejoin;
     int race, paused, caution, rain, active, blocked, stops, wheel, wear;
     int player, called, penalty, tyres[4], temp[4], leftWing, rightWing;
@@ -19,6 +19,7 @@ enum { REQUEST_GAPS=20, REQUEST_TYRES, REQUEST_PLAN, REQUEST_ERS,
        REQUEST_PACE, REQUEST_DAMAGE, REQUEST_STATUS };
 int feed(Race *r,const uint8_t *p,int n,double now);
 int fresh(const Race *r,int id,double now);
+int radioClear(const Race *r,double now);
 int windowOK(const Race *r,double now);
 int radioLine(const Race *r, int kind, double now, char *out, int cap);
 int demoPacket(int tick,int kind,uint8_t *out,int cap);
