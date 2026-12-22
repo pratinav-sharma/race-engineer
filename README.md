@@ -1,7 +1,7 @@
 # race-engineer
 F1 Race engineer based of live telemetry during your races.
 
-# Apex Radio 0.3.1 — test drive
+# Apex Radio 0.4.0 — hands-free test drive
 
 Use one of the two paths below. The phone runs independently after installation. The Mac receiver is a standalone alternative if signing takes time. Choose one destination in the game.
 
@@ -12,7 +12,7 @@ Use one of the two paths below. The phone runs independently after installation.
 3. Tap Test voice, then Run 36-second demo. Expect P6, a safety car at 9 seconds, its return at 13, a planned pit reminder at 18, left wing damage at 24 and a penalty at 30. The demo uses simulated values. Tap Exit demo and connect PS5. This resets the listener.
 4. Set up the PS5 as described below. Allow Local Network access if asked. Begin a Grand Prix. From the first moving lap check that speed, lap and all four tire percentages agree with the game. Lap speech starts on the next observed consecutive lap in an active race. There is no lap announcement during caution, rain does not trigger a pit reminder, and practice is silent.
 5. Enable **Hands-free race radio** before starting the demo or race. Grant microphone and speech permissions when prompted. Listening requires fresh session and lap data in a race or demo. Leave Apex open. Say “gap behind”, “tires”, “pit plan”, “battery”, “last lap”, “wing” or “status”. Leave a short pause after each question. The mic pauses during replies. In a noisy room enable **Require “Engineer” first** and say “Engineer, gap behind”.
-6. Say “quiet” to skip routine lap updates while retaining incident alerts and direct answers. “Normal radio” restores them. “Stop listening” disables the microphone even in noisy-room mode. Mute voice silences output only. Backgrounding disables hands-free. No audio is uploaded or recorded. Topic buttons remain available without speech permissions.
+6. Say “quiet” to skip routine lap updates while retaining incident alerts, imminent planned stops and direct answers. “Normal radio” restores them. “Stop listening” disables the microphone even in noisy-room mode. Mute voice silences output only. Backgrounding disables hands-free. No audio is uploaded or recorded. Topic buttons remain available without speech permissions.
 
 ### Hands-free build checks
 
@@ -66,8 +66,8 @@ The Xcode target includes the three Swift files and Race.c. The remaining C file
 
 ## Interpretation and limits
 
-Pit calls repeat the game's proposed lap and projected position when available. They do not simulate rivals or give a box/stay-out decision. Best lap comes from the game's player history. Gap behind uses the next active classified car's reported gap. ERS percentage assumes a 4 MJ store for modern F1 and is approximate. Use the game display for authoritative values. Other formulas show MJ. Voice queries recognize keywords, not open conversation. No background listening, network AI or cloud uploads.
+Pit calls repeat the game's proposed lap and projected position when available. They do not simulate rivals or give a box/stay-out decision. Best lap comes from the game's player history. Gap behind uses the next active classified car's reported gap. ERS percentage assumes a 4 MJ store for modern F1 and is approximate. Use the game display for authoritative values. Other formulas show MJ. Voice queries recognize a limited set of complete English phrases. No background listening, network AI or cloud uploads.
 
-The portable decoder, replay and local UDP path were tested on Linux. Xcode compilation, Apple audio routing, speech permissions and live console data need a physical test. Record any mismatch with lap, screen reading and expected value.
+The previous iPhone build received live PS5 telemetry. Hands-free recognition, audio routing, thermal behavior and corner timing still need physical testing with this build. Record any mismatch with lap, screen reading and expected value.
 
 [EA F1 25 telemetry specification](https://forums.ea.com/t5/s/tghpe58374/attachments/tghpe58374/f1-games-game-info-hub-en/61/4/Data%20Output%20from%20F1%2025%20v3.pdf)

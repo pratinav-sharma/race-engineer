@@ -109,9 +109,6 @@ struct Dashboard: View {
             Toggle("Hands-free race radio",isOn:$radio.handsFree)
             if radio.handsFree {
                 Toggle("Require “Engineer” first",isOn:$radio.noisyRoom)
-                Text(radio.authorizing ? "Checking speech and microphone permissions…" :
-                     radio.listening ? "Mic active · on this iPhone" : "Mic waiting for race data or radio silence")
-                    .font(.caption).foregroundColor(lime)
             }
             Toggle("Important calls only",isOn:$radio.quiet)
             Toggle("Mute voice",isOn:$radio.muted)
@@ -141,6 +138,13 @@ struct Dashboard: View {
                     Spacer()
                     Text(radio.status).font(.subheadline.bold()).foregroundColor(radio.demo ? .orange : lime)
                 }
+                if radio.handsFree {
+                    Label(radio.authorizing ? "Checking permissions…" :
+                          radio.listening ? (radio.noisyRoom ? "Mic active · Say “Engineer” first" : "Mic active · Try “battery”") :
+                          !b.connected ? "Mic waiting for race data" : "Mic paused",
+                          systemImage: radio.listening ? "mic.fill" : "mic.slash")
+                        .font(.subheadline).foregroundColor(radio.listening ? lime : .secondary)
+                }
                 if radio.demo {
                     Button("Exit demo and connect PS5") { radio.start() }.buttonStyle(.bordered)
                 } else if !b.connected { connection }
@@ -153,7 +157,7 @@ struct Dashboard: View {
                     Button(radio.recording ? "Save" : "Record") { radio.toggle() }.disabled(radio.demo)
                 }.buttonStyle(.bordered).font(.subheadline)
                 if !radio.note.isEmpty { Text(radio.note).font(.caption) }
-                Text(radio.diagnostics).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Text("Apex \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") · \(radio.diagnostics)").font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 if b.connected && !radio.demo { Text("UDP   \(radio.ip)   ·   20777").font(.caption) }
                 Text("Enable hands-free before driving. Try “gap behind”, “tires”, “quiet”, “normal radio” or “stop listening”. Mic pauses during replies and switches off in background. No audio saved or uploaded.")
                     .font(.footnote).foregroundStyle(.secondary)
