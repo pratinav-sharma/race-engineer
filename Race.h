@@ -30,6 +30,7 @@ int lapRadioKind(const Race *r,double now,int quiet);
 int windowOK(const Race *r,double now);
 int radioLine(const Race *r, int kind, double now, char *out, int cap);
 int demoPacket(int tick,int kind,uint8_t *out,int cap);
+int strategyPacket(int tick,int kind,uint8_t *out,int cap);
 
 // Shared, bounded coalescing for alerts arriving together after contact.
 typedef struct {

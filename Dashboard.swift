@@ -85,6 +85,8 @@ struct Dashboard: View {
             Text("\(radio.ip)   ·   20777").font(.title2.bold().monospacedDigit()).textSelection(.enabled)
             Text("In F1 25, open Telemetry Settings. Turn UDP on and broadcast off. Enter this address and port. Choose 2025 at 20 Hz, then start driving.")
                 .font(.subheadline).foregroundStyle(.secondary)
+            Button("Run strategy demo · 58s") { radio.start(simulated:true,strategy:true) }
+                .buttonStyle(.bordered)
             Button("Run 36-second demo") { radio.start(simulated:true) }
                 .buttonStyle(.borderedProminent).tint(lime).foregroundColor(.black)
         }.frame(maxWidth:.infinity,alignment:.leading).padding().background(tile,in:RoundedRectangle(cornerRadius:16))
@@ -217,6 +219,11 @@ struct Dashboard: View {
                         .font(.subheadline).foregroundColor(radio.listening ? lime : .secondary)
                 }
                 if radio.demo {
+                    if radio.strategyDemo {
+                        Text(radio.report.finished ? "Open Demo debrief to review the six laps." :
+                             "Six simulated laps. On lap four, ask “Undercut”, reply “20 seconds”, then ask “And the other one?”")
+                            .font(.caption).foregroundStyle(.secondary)
+                    }
                     Button("Exit demo and connect PS5") { radio.start() }.buttonStyle(.bordered)
                 } else if !b.connected { connection }
                 if b.connected { dataPanel }

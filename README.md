@@ -1,8 +1,23 @@
-# Apex Radio 0.5.1 — strategy and voice test drive
+# Apex Radio 0.6.0 — tire life, pit strategy and race debrief
 
 Use one of the two paths below. The phone runs independently after installation. The Mac receiver is a standalone alternative if signing takes time. Choose one destination in the game.
 
-## Test the new iPhone features
+## Try the new features in 58 seconds
+
+1. Turn on **Hands-free race radio**, grant permissions and select **Run strategy demo**. Six simulated laps run through the real decoder. The longer fourth lap begins about 18 seconds in.
+2. On lap four, wait for the lap call to finish. Say “Undercut”. When Apex asks how many seconds the stop costs, answer “Twenty seconds” within 15 seconds. With **Require “Engineer” first**, prefix both phrases with “Engineer”. You can also expand the rejoin row under Race Strategy, choose 20 seconds and tap Undercut.
+3. Expect an estimated P8 exit with room on both sides. Try “And the other one?” to compare an overcut. Try “Tire life” or “Can we make it to the end?” The demo is scripted and its result does not depend on your choices.
+4. Open **Demo debrief** after the P5 finish. Look for the position gained on lap four and pace changes between clean laps. Exit demo to receive PS5 data. The rehearsal leaves the saved live report intact.
+
+## How to use these features in a race
+
+- **Tires** reads current wear. **Tire life** estimates full laps until any wheel reaches 65% wear, a planning threshold only. The estimate needs at least three timing line observations on the same set. Each wheel uses its highest wear rate over the last two or three comparable dry laps. Stale, erratic or flat readings, a pit visit, invalid lap, caution or damage change interrupt estimation. For finish questions Apex counts the current lap in full. It cannot predict a puncture or confirm mandatory stops.
+- **Where would we rejoin?** uses your measured total green-flag time loss from a stop, including lane transit, in whole seconds from 5 to 90. Say “Pit loss twenty seconds” with your own figure. A bare number works only in the short clarification window. Loss resets with the session, restart or signal loss. The stop-now estimate sums current same-lap intervals until they bracket your loss and assumes other cars continue at their present gaps. Missing data can prevent a projection. A neighbor within two seconds counts as tight. The game’s estimate for its planned lap is shown separately.
+- **Undercut** and **Overcut** screen a rival within two seconds near the game window. Apex needs two complete clean laps with that car, usable tire life and fresh damage. Losing at least 0.2s twice with room on exit can favor stopping first. Gaining at least 0.2s twice with enough tire life and a confirmed window can favor staying out if the rival pits. These are experimental screens. Fresh-tire gains, rival decisions and future traffic remain unknown. Automatic stop reminders follow the game plan.
+- **What changed?** compares the latest readings with your last topic. **What about now?** checks that topic again. **Previous question** revisits the prior topic. **What did we decide?** recalls the last tactical choice in the past tense. Apex keeps up to four structured topics in memory for less than three minutes across at most one lap change. It clears context on interruptions such as cautions and flashbacks. This is limited voice-command support. No microphone audio or conversation transcripts are stored.
+- **Race debrief** appears after a recorded lap. The latest report is saved locally without requiring packet recording. It shows positions, biggest changes, lap times, pit visits and incidents. Pace comparisons exclude partial, opening, invalid and incident laps and require matching compounds and weather category. Missing final times stay blank. Treat the finish position as observed telemetry, subject to classification changes.
+
+## Test the radio and tactical calls
 
 1. Open **Engineer voice**. Choose an installed male English voice and press **Radio check** with mute off. Automatic prefers British English. Enhanced and Premium appear only when installed. For optional pre-rendered ElevenLabs or Google Neural2 calls see the [offline voice pack guide](voicepacks/README.md). No provider audio or credentials are bundled.
 2. Enable **Hands-free race radio**, grant the two permissions and start the **36-second demo**. In the first eight seconds say “Should I push?” or tap **Advise me**. The simulated car is P6, inside a second of the car ahead. Ask “Why?” before the safety car appears at nine seconds. The explanation comes from the supporting telemetry for the last valid call.
@@ -19,11 +34,11 @@ The interval needs a unique active rival on the same lap outside the pits. A mis
 
 ### What makes the decision
 
-Local rules read the game plan, gaps, estimated ERS, weather, wing damage and wear. These thresholds are initial heuristics. For example, a rear gap under 1.5 seconds with at least 55% wear or less than 60% ERS blocks a discretionary attack. Missing telemetry can trigger one clarification question. Numeric answers to clarifications are not ingested yet. Check the HUD and ask again after the feed recovers.
+Local rules read the game plan, gaps, estimated ERS, weather, wing damage and wear. These thresholds are initial heuristics. For example, a rear gap under 1.5 seconds with at least 55% wear or less than 60% ERS blocks a discretionary attack. Missing telemetry can trigger one clarification question. Only the pit-loss clarification accepts a spoken number. Check the HUD and ask again after the feed recovers.
 
 On supported iOS 26+ devices with Apple’s on-device model available, **On-device AI** compares attack and hold when both are viable and the driver asks. Only a choice from the validated list can be spoken. The panel labels the source. The model has three seconds before the app falls back to local rules. A session change, new lap, hazard or incompatible telemetry invalidates pending advice. Unsent requests expire after seven seconds. The app does not call a cloud model or send race data to a speech provider.
 
-Proactive tactics use local rules and require three seconds of stable evidence, a clear radio window and a 40-second cooldown. They do not depend on DRS availability or restricted rival values. “Should we pit?” reports the game's plan. Wear and wing questions cannot forecast stint life or repair gains. This build supports a bounded set of race questions.
+Proactive tactics use local rules and require three seconds of stable evidence, a clear radio window and a 40-second cooldown. They do not depend on DRS availability or restricted rival values. “Should we pit?” checks the game plan against wear and possible traffic. Wing repair gains are unknown. This build supports a bounded set of race questions.
 
 ## iPhone
 
@@ -88,7 +103,7 @@ The iPhone target includes the radio, voice, strategy and dashboard sources plus
 
 ## Interpretation and limits
 
-Pit calls repeat the game's proposed lap and projected position when available. They do not simulate rivals or give a box/stay-out decision. Best lap comes from the game's player history. Gap behind uses the next active classified car's reported gap. ERS percentage assumes a 4 MJ store for modern F1 and is approximate. Use the game display for authoritative values. Other formulas show MJ. Voice queries recognize a limited set of complete English phrases. No background listening, network AI or cloud uploads.
+The pit comparison uses current intervals and historical lap times. Recheck estimates against the HUD before acting. Best lap comes from the game's player history. Gap behind uses the next active classified car's reported gap. ERS percentage assumes a 4 MJ store for modern F1 and is approximate. Use the game display for authoritative values. Other formulas show MJ. Voice queries recognize a limited set of complete English phrases. No background listening, network AI or cloud uploads.
 
 The previous iPhone build received live PS5 telemetry. Hands-free recognition, audio routing, thermal behavior and corner timing still need physical testing with this build. Record any mismatch with lap, screen reading and expected value.
 

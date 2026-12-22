@@ -372,3 +372,41 @@ int nextAlert(AlertQueue *q,const Race *r,int event,double now){
     }
     return 0;
 }
+
+// Compressed six-lap rehearsal. Only the display clock is accelerated.
+// Packet fields take the same validation and analysis path as live UDP.
+int strategyPacket(int tick,int id,uint8_t *p,int cap){
+    if(tick<0||tick>=580||id==3||id==11)return 0;
+    int n=demoPacket(0,id,p,cap);
+    if(!n)return 0;
+    p[7]=83;
+    put32(p+23,(unsigned)tick);
+    int lap=tick<180?1+tick/60:tick<430?4:tick<490?5:6;
+    int pos=lap>=5?5:6;
+    uint8_t *a=p+29;
+    if(id==1){
+        p[32]=6;p[682]=4;p[683]=5;p[684]=8;
+    }else if(id==2){
+        a[32]=(uint8_t)pos;a[33]=(uint8_t)lap;
+        put32(a,lap==1?0:lap==3?90400:lap==4?90600:90100);
+        put32(a+14,1200);
+        uint8_t *front=a+57*2;
+        put32(front,90000);
+        front[32]=(uint8_t)(pos-1);front[33]=(uint8_t)lap;
+        const int slots[]={1,3,4};
+        const unsigned gaps[]={4500,10500,9000};
+        for(int i=0;i<3;i++){
+            uint8_t *rear=a+57*slots[i];
+            rear[32]=(uint8_t)(pos+1+i);rear[33]=(uint8_t)lap;rear[45]=2;
+            put32(rear+14,gaps[i]);
+        }
+        if(tick>=550)a[45]=3;
+    }else if(id==7){
+        a[27]=(uint8_t)(lap-1);
+        putFloat(a+37,2800000-1500*tick);
+    }else if(id==10){
+        float progress=tick<180?tick/60.f:tick<430?3+(tick-180)/250.f:4+(tick-430)/60.f;
+        for(int i=0;i<4;i++)putFloat(a+4*i,20.f-2*i+progress*(5.f-i*0.5f));
+    }
+    return n;
+}

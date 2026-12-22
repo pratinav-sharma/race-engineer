@@ -43,6 +43,7 @@ final class Radio: ObservableObject {
     private var captureName = ""
     private var savedBytes = 0
     @Published var demo = false
+    @Published private(set) var strategyDemo = false
     @Published private(set) var listening = false
     @Published private(set) var authorizing = false
     private var permissionGeneration = 0
@@ -403,7 +404,7 @@ final class Radio: ObservableObject {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         UIApplication.shared.isIdleTimerDisabled = false
     }
-    func start(simulated: Bool = false) {
+    func start(simulated: Bool = false, strategy: Bool = false) {
         stop()
         board = Board()
         race = Race()
@@ -417,6 +418,7 @@ final class Radio: ObservableObject {
         last = 0
         alerts = AlertQueue()
         tick = 0
+        strategyDemo = simulated && strategy
         demo = simulated
         demoReport = Debrief()
         if !simulated && !liveReport.hasData { liveReport = Debrief.loadLatest() }
@@ -521,13 +523,11 @@ final class Radio: ObservableObject {
         if Int(race.pitLossMS)/1000 != pitLoss { pitLoss = Int(race.pitLossMS)/1000 }
         if event == CANCEL_CALL || event == FULL_SC || event == VIRTUAL_SC || event == RED_FLAG {
             gapHistory = GapHistory()
+            conversation = Conversation()
         } else if packet == 2 {
             gapHistory.record(race,at:time)
         }
-        if event == CANCEL_CALL || event == FULL_SC || event == VIRTUAL_SC || event == RED_FLAG {
-            conversation = Conversation()
-        }
-        if event == 3 { silence(); resetStrategy() }
+        if event == CANCEL_CALL { silence(); resetStrategy() }
         if event >= 4 && event <= 10 { resetStrategy() }
         deliver(event,at:time)
         if event == 2 {
@@ -536,10 +536,11 @@ final class Radio: ObservableObject {
         return true
     }
     func refresh() {
-        if demo && tick < 360 {
+        if demo && tick < (strategyDemo ? 580 : 360) {
             var bytes = [UInt8](repeating:0,count:1460)
             for id: Int32 in [1,6,7,10,11,2,3] {
-                let n = demoPacket(Int32(tick),id,&bytes,1460)
+                let n = strategyDemo ? strategyPacket(Int32(tick),id,&bytes,1460)
+                                     : demoPacket(Int32(tick),id,&bytes,1460)
                 if n > 0 { consume(Data(bytes.prefix(Int(n)))) }
             }
             tick += 1
@@ -612,7 +613,11 @@ final class Radio: ObservableObject {
         WindowGroup {
             Dashboard(radio: radio)
                 .preferredColorScheme(.dark)
-                .onAppear { if radio.timer == nil { radio.start() } }
+                .onAppear {
+                    guard radio.timer == nil else { return }
+                    let rehearsal = ProcessInfo.processInfo.arguments.contains("--strategy-demo")
+                    radio.start(simulated:rehearsal,strategy:rehearsal)
+                }
                 .onChange(of: phase) { value in
                     if value == .background { radio.handsFree = false; radio.stop() }
                     if value == .active && radio.timer == nil { radio.start() }
