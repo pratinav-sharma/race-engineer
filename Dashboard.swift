@@ -106,12 +106,14 @@ struct Dashboard: View {
     }
     private var controls: some View {
         VStack(alignment:.leading,spacing:10) {
-            HStack {
-                Button(radio.listening ? "Listening…  Cancel" : "Ask engineer") { radio.ask() }
-                    .buttonStyle(.borderedProminent).tint(lime).foregroundColor(.black)
-                Spacer()
-                Toggle("Mute",isOn:$radio.muted).fixedSize()
+            Toggle("Hands-free race radio",isOn:$radio.handsFree)
+            if radio.handsFree {
+                Toggle("Require “Engineer” first",isOn:$radio.noisyRoom)
+                Text(radio.listening ? "Mic active · on this iPhone" : "Mic waiting for race data or radio silence")
+                    .font(.caption).foregroundColor(lime)
             }
+            Toggle("Important calls only",isOn:$radio.quiet)
+            Toggle("Mute voice",isOn:$radio.muted)
             if !radio.prompt.isEmpty { Text(radio.prompt).font(.caption) }
             LazyVGrid(columns:[GridItem(.adaptive(minimum:77))]) {
                 ForEach(Question.allCases,id:\.rawValue) { q in
@@ -152,7 +154,7 @@ struct Dashboard: View {
                 if !radio.note.isEmpty { Text(radio.note).font(.caption) }
                 Text(radio.diagnostics).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                 if b.connected && !radio.demo { Text("UDP   \(radio.ip)   ·   20777").font(.caption) }
-                Text("Keep Apex open. Tap Ask and say one topic, or select a button. No cloud connection required.")
+                Text("Enable hands-free before driving. Try “gap behind”, “tires”, “quiet”, “normal radio” or “stop listening”. Mic pauses during replies and switches off in background. No audio saved or uploaded.")
                     .font(.footnote).foregroundStyle(.secondary)
             }.padding(18)
         }.background(Color(white:0.045)).tint(lime)

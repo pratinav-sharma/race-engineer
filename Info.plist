@@ -7,7 +7,7 @@
 	<key>NSLocalNetworkUsageDescription</key>
 	<string>Receive live race telemetry from your console on your home network.</string>
 	<key>NSMicrophoneUsageDescription</key>
-	<string>Listen to your race question when you tap Ask.</string>
+	<string>Listen for hands-free race commands on this iPhone while Apex is open. Audio is not saved or uploaded.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Recognize short race commands on this iPhone.</string>
 	<key>UIFileSharingEnabled</key>

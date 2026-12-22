@@ -43,7 +43,23 @@ final class Radio: ObservableObject {
     private var captureName = ""
     private var savedBytes = 0
     @Published var demo = false
-    @Published var listening = false
+    @Published private(set) var listening = false
+    @Published var handsFree = false {
+        didSet {
+            pauseMic()
+            prompt = ""
+            if !handsFree { restorePlayback() }
+        }
+    }
+    @Published var noisyRoom = false { didSet { pauseMic() } }
+    @Published var quiet = false { didSet { pendingLap = nil } }
+    private var addressUntil = 0.0
+    private var micAfter = 0.0
+    private var pendingLap: (lap: Int32, expires: Double)?
+    private lazy var engineerVoice = AVSpeechSynthesisVoice.speechVoices()
+        .filter { $0.language.hasPrefix("en-") && $0.gender == .male }
+        .max { $0.quality.rawValue < $1.quality.rawValue }
+        ?? AVSpeechSynthesisVoice(language: "en-GB")
     @Published var transcript = [String]()
     @Published var diagnostics = ""
     @Published var prompt = ""
@@ -56,27 +72,37 @@ final class Radio: ObservableObject {
     private var peerSeen = [ObjectIdentifier:Double]()
     private var lastIPCheck = 0.0
 
-    func silence() {
-        voice.stopSpeaking(at: .immediate)
+    private func pauseMic() {
+        addressUntil = 0
         if listening {
             commands.cancel()
             listening = false
-            try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers])
         }
+    }
+    private func restorePlayback() {
+        try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers])
+    }
+    func silence() {
+        pendingLap = nil
+        voice.stopSpeaking(at: .immediate)
+        pauseMic()
+        micAfter = now + 0.4
     }
     func say(_ message: String, urgent: Bool = false) {
         guard !message.isEmpty else { return }
         if urgent { silence() }
-        if !urgent && (voice.isSpeaking || listening) { return }
+        if !urgent && voice.isSpeaking { return }
         transcript.insert(message, at: 0)
         if transcript.count > 5 { transcript.removeLast() }
         guard !muted else { return }
         do {
+            pauseMic()
+            micAfter = now + 0.6
             let audio = AVAudioSession.sharedInstance()
-            try audio.setCategory(.playback, options: [.mixWithOthers])
+            if !handsFree { try audio.setCategory(.playback, options: [.mixWithOthers]) }
             try audio.setActive(true)
             let u = AVSpeechUtterance(string: message)
-            u.voice = AVSpeechSynthesisVoice(language: "en-US")
+            u.voice = engineerVoice
             voice.speak(u)
         } catch { note = error.localizedDescription }
     }
@@ -87,23 +113,66 @@ final class Radio: ObservableObject {
             say(String(cString: buf),urgent: urgent)
         }
     }
-    func ask() {
-        if listening { silence(); return }
-        guard now >= alerts.holdUntil else { prompt = "Radio busy. Try again in a moment."; return }
-        silence()
+    private func canListen(_ time: Double) -> Bool {
+        handsFree && timer != nil && UIApplication.shared.applicationState == .active &&
+        race.race != 0 && race.paused == 0 && fresh(&race,1,time) != 0 && fresh(&race,2,time) != 0
+    }
+
+    private func updateMic(_ time: Double) {
+        guard canListen(time) else {
+            if listening { pauseMic(); restorePlayback() }
+            return
+        }
+        if voice.isSpeaking { micAfter = time + 0.4; return }
+        if noisyRoom && addressUntil > 0 && time >= addressUntil {
+            pauseMic()
+            prompt = ""
+        }
+        guard !listening, time >= max(micAfter,commands.retryAt), time >= alerts.holdUntil else { return }
         listening = true
-        prompt = ""
-        commands.begin { [weak self] message, question in
+        commands.begin(requireEngineer: noisyRoom && time >= addressUntil) { [weak self] error, intent in
             guard let self else { return }
             self.listening = false
-            self.prompt = message
-            if let question { self.answer(question.rawValue, urgent: true) }
+            if let error {
+                self.handsFree = false
+                self.prompt = error
+                return
+            }
+            guard let intent, self.canListen(self.now) else { return }
+            switch intent {
+            case .micOff: self.handsFree = false
+            case .wake:
+                self.addressUntil = self.now + 5
+                self.prompt = "Ready"
+            case .quiet:
+                self.quiet = true
+                self.prompt = "Important calls only"
+            case .resume:
+                self.quiet = false
+                self.prompt = "Normal radio"
+            case .ask(let topic):
+                self.prompt = topic.title
+                self.answer(topic.rawValue,urgent:true)
+            }
         }
+    }
+
+    private func updateLapCall(_ time: Double) {
+        guard let pendingLap else { return }
+        guard pendingLap.lap == race.lap, time < pendingLap.expires,
+              race.caution == 0, race.paused == 0, race.pit == 0 else {
+            self.pendingLap = nil
+            return
+        }
+        guard !voice.isSpeaking, time >= alerts.holdUntil, radioClear(&race,time) != 0 else { return }
+        self.pendingLap = nil
+        answer(2,urgent:false)
     }
     func stop() {
         if recording { save() }
         timer?.invalidate()
         timer = nil
+        prompt = ""
         listener?.cancel()
         listener = nil
         for c in peers.values { c.cancel() }
@@ -208,7 +277,9 @@ final class Radio: ObservableObject {
         }
         if event == 3 { silence() }
         deliver(event,at:time)
-        if event == 2 && time >= alerts.holdUntil { answer(event,urgent:false) }
+        if event == 2 && time >= alerts.holdUntil && !quiet {
+            pendingLap = (race.lap,time + 5)
+        }
         return true
     }
     func refresh() {
@@ -227,6 +298,7 @@ final class Radio: ObservableObject {
         }
         diagnostics = "\(count) accepted  ·  \(invalid) incompatible"
         expireSignal(time)
+        updateMic(time)
         for (key,seen) in peerSeen where time-seen > 6 { releasePeer(key) }
         if last == 0 {
             status = demo ? "Demo complete" : state
@@ -234,6 +306,7 @@ final class Radio: ObservableObject {
             return
         }
         deliver(0,at:time)
+        updateLapCall(time)
         board = Board(race,time)
         status = demo ? "Demo" : (board.connected ? "Live" : "Waiting for lap data")
     }
@@ -286,7 +359,7 @@ final class Radio: ObservableObject {
                 .preferredColorScheme(.dark)
                 .onAppear { if radio.timer == nil { radio.start() } }
                 .onChange(of: phase) { value in
-                    if value == .background { radio.stop() }
+                    if value == .background { radio.handsFree = false; radio.stop() }
                     if value == .active && radio.timer == nil { radio.start() }
                 }
         }
