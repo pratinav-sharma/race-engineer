@@ -77,6 +77,9 @@ final class Radio: ObservableObject {
     @Published private(set) var advice: Advice?
     @Published private(set) var adviceSource = ""
     @Published private(set) var strategyStatus = ""
+    private var liveReport = Debrief()
+    private var demoReport = Debrief()
+    @Published private(set) var report = Debrief.loadLatest()
     private var stint = Stint()
     @Published private(set) var tireForecast: TireForecast?
     private var gapHistory = GapHistory()
@@ -316,7 +319,32 @@ final class Radio: ObservableObject {
         let kind = lapRadioKind(&race,time,quiet ? 1 : 0)
         if kind > 0 { answer(kind,urgent:false) }
     }
+    private func updateReport(packet: Int, event: Int32, at time: Double) {
+        if demo {
+            demoReport.observe(race,packet:packet,event:event,at:time)
+            if packet == 2 && report.laps.count != demoReport.laps.count { report = demoReport }
+            return
+        }
+        let prior = liveReport.session
+        let driver = liveReport.player
+        let count = liveReport.laps.count
+        let finished = liveReport.finished
+        liveReport.observe(race,packet:packet,event:event,at:time)
+        guard packet == 2 else { return }
+        if prior != liveReport.session || driver != liveReport.player {
+            report = liveReport
+        }
+        guard count != liveReport.laps.count || finished != liveReport.finished else { return }
+        var snapshot = liveReport
+        snapshot.interrupt()
+        report = snapshot
+        if snapshot.hasData || (prior == snapshot.session && driver == snapshot.player) {
+            snapshot.saveLatest()
+        }
+    }
+
     func stop() {
+        liveReport.interrupt()
         resetStrategy()
         if recording { save() }
         timer?.invalidate()
@@ -343,6 +371,9 @@ final class Radio: ObservableObject {
         alerts = AlertQueue()
         tick = 0
         demo = simulated
+        demoReport = Debrief()
+        if !simulated && !liveReport.hasData { liveReport = Debrief.loadLatest() }
+        report = simulated ? demoReport : liveReport
         transcript = []
         prompt = ""
         count = 0
@@ -398,6 +429,7 @@ final class Radio: ObservableObject {
         last = 0
         resetStrategy()
         source = nil
+        liveReport.interrupt()
         race = Race()
         stint = Stint()
         tireForecast = nil
@@ -432,6 +464,7 @@ final class Radio: ObservableObject {
             if savedBytes >= 256000000 { save() }
         }
         let packet = Int(data[data.startIndex+6])
+        updateReport(packet:packet,event:event,at:time)
         stint.observe(race,packet:packet,event:event,at:time)
         if event == CANCEL_CALL || event == FULL_SC || event == VIRTUAL_SC || event == RED_FLAG {
             gapHistory = GapHistory()

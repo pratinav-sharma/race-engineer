@@ -7,6 +7,8 @@ python3 check.py
 python3 -B voicepacks/test_render.py
 mkdir -p DerivedData
 xcrun clang -std=c17 -c Race.c -o DerivedData/StrategyRace.o
+xcrun swiftc -import-objc-header Race.h Debrief.swift DebriefTests.swift DerivedData/StrategyRace.o -o DerivedData/DebriefTests
+DerivedData/DebriefTests
 xcrun swiftc -import-objc-header Race.h Stint.swift StintTests.swift DerivedData/StrategyRace.o -o DerivedData/StintTests
 DerivedData/StintTests
 xcrun swiftc -import-objc-header Race.h Stint.swift Strategy.swift Strategist.swift StrategyTests.swift DerivedData/StrategyRace.o -o DerivedData/StrategyTests

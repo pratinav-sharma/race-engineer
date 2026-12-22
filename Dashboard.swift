@@ -199,6 +199,11 @@ struct Dashboard: View {
                     Button("Exit demo and connect PS5") { radio.start() }.buttonStyle(.bordered)
                 } else if !b.connected { connection }
                 if b.connected { dataPanel }
+                if radio.report.hasData {
+                    DisclosureGroup(radio.demo ? "Demo debrief" : "Race debrief · " + radio.report.title) {
+                        DebriefView(report:radio.report)
+                    }.font(.subheadline.bold()).padding().background(tile,in:RoundedRectangle(cornerRadius:14))
+                }
                 strategyPanel
                 controls
                 VoiceSettings(voice: radio.voice) {
