@@ -104,6 +104,11 @@ struct Dashboard: View {
                 LabeledContent("Front",value:b.front)
                 LabeledContent("Rear",value:b.rear)
                 LabeledContent("Wing damage",value:b.wing)
+                if let estimate = radio.tireForecast {
+                    DisclosureGroup(estimate.summary) {
+                        Text(estimate.reason).font(.caption).foregroundStyle(.secondary)
+                    }
+                }
             }.font(.subheadline.monospacedDigit()).padding().background(tile,in:RoundedRectangle(cornerRadius:14))
         }
     }
@@ -138,6 +143,8 @@ struct Dashboard: View {
                          ? "AI can compare two viable tactics when you ask. Instant calls use local rules."
                          : "Using local rules. On-device AI needs an available Apple Intelligence model.")
                         .font(.caption).foregroundStyle(.secondary)
+                    Text("Ask “Tire life” or “Can we make it to the end?”")
+                        .font(.caption)
                     Text("Try “Am I catching him?” or “Is the car behind closing?”")
                         .font(.caption)
                     Text("Try “Should I push?”, “Why?”, “Protect position” or “Reset strategy”.")

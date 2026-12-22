@@ -55,6 +55,12 @@ enum RadioIntent: Equatable {
         case "gap", "gaps", "gap ahead", "gap behind", "what s the gap", "what is the gap",
              "what s the gap ahead", "what s the gap behind", "how far behind is he",
              "how far ahead is he": return .ask(.gaps)
+        case "tire life", "tyre life", "how long will these last", "how long will the tires last",
+             "how many laps left on these tires", "how many laps left on these tyres":
+            return .strategy(.tires,phrase)
+        case "can we make it to the end", "can i make it to the end", "will these last to the finish",
+             "will the tires last to the end", "will these tires last", "can we make it on these tires":
+            return .strategy(.finish,phrase)
         case "tire", "tires", "tyre", "tyres", "tire wear", "tyre wear", "how are my tires",
              "how are the tires", "how are my tyres", "how are the tyres": return .ask(.tyres)
         case "battery", "battery level", "energy", "ers", "e r s", "how much battery do i have",
@@ -68,9 +74,13 @@ enum RadioIntent: Equatable {
         }
         // Require a question and a race subject. Ignore commentary and long conversations.
         guard words.count <= 22, let first = words.first,
-              ["should","can","do","what","when","how","could","would","is"].contains(first),
+              ["should","can","do","what","when","how","could","would","will","is","are"].contains(first),
               words.contains(where: { ["i","we","my","our","the"].contains($0) }) else { return nil }
         let tokens = Set(words)
+        if !tokens.isDisjoint(with:["tires","tyres","rubber","wear"]),
+           !tokens.isDisjoint(with:["end","finish","make","last","distance"]) && !tokens.contains("long") {
+            return .strategy(.finish,phrase)
+        }
         let topics: [(StrategyTopic,Set<String>)] = [
             (.wing,["wing","damage","repair"]), (.stop,["pit","pitting","box","boxing","stop"]),
             (.tires,["tires","tyres","wear","rubber"]), (.energy,["battery","energy","ers","deploy","overtake"]),

@@ -5,7 +5,7 @@ enum RaceGoal: String, CaseIterable {
 }
 
 enum StrategyTopic: String {
-    case battle, energy, stop, tires, wing, explain, trendAhead, trendBehind
+    case battle, energy, stop, tires, finish, wing, explain, trendAhead, trendBehind
 }
 
 struct Advice: Equatable {
@@ -28,6 +28,7 @@ struct RaceSituation {
     let driver, lap, position, total: Int
     let goal: RaceGoal
     var ahead, behind, charge, wing, wear, planned: Int?
+    var forecast: TireForecast?
     var frontCar: Int32 = 0, rearCar: Int32 = 0
     var frontTrend: GapChange?, rearTrend: GapChange?
     var caution = false, rain = false, inPit = false
@@ -109,10 +110,14 @@ struct RaceSituation {
             }
             return [Advice(.clarify,"What lap does the game suggest?","No valid stop window. Check the in-game plan.")]
         }
-        if topic == .tires {
+        if topic == .tires || topic == .finish {
+            if let forecast {
+                let call = topic == .finish ? forecast.finishCall(remaining:total-lap+1) : forecast.call
+                return [Advice(.monitor,call,forecast.reason)]
+            }
             guard let wear else { return [Advice(.clarify,"What’s the highest wear on your dash?","No fresh tire data.")] }
-            return [Advice(.monitor,"Worst wear \(wear) percent. Check the pit plan.",
-                           "A single reading cannot establish remaining tire life.")]
+            return [Advice(.monitor,"Worst wear \(wear) percent. No reliable forecast yet.",
+                           "Need two consistent full dry laps between three timing line readings on this set.")]
         }
         if topic == .wing {
             guard let wing else { return [Advice(.clarify,"What wing damage does the dash show?","No fresh wing data.")] }

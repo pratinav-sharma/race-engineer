@@ -77,6 +77,8 @@ final class Radio: ObservableObject {
     @Published private(set) var advice: Advice?
     @Published private(set) var adviceSource = ""
     @Published private(set) var strategyStatus = ""
+    private var stint = Stint()
+    @Published private(set) var tireForecast: TireForecast?
     private var gapHistory = GapHistory()
     private var watch = TacticalWatch()
     private var request: StrategyRequest?
@@ -212,6 +214,7 @@ final class Radio: ObservableObject {
     private func situation(at time: Double) -> RaceSituation? {
         guard var snapshot = RaceSituation.read(race,at:time,goal:raceGoal) else { return nil }
         let trends = gapHistory.changes(at:time)
+        snapshot.forecast = stint.forecast(race,at:time)
         snapshot.frontTrend = trends.ahead
         snapshot.rearTrend = trends.behind
         return snapshot
@@ -262,10 +265,13 @@ final class Radio: ObservableObject {
 
     private func updateStrategy(_ time: Double) {
         guard let current = situation(at:time) else {
+            if tireForecast != nil { tireForecast = nil }
             if request != nil || advice != nil { resetStrategy() }
             return
         }
-        if let (old,stamp,topic) = lastAdvice, time-stamp >= 15 || !old.compatible(with:current) ||
+        if tireForecast != current.forecast { tireForecast = current.forecast }
+        if let (old,stamp,topic) = lastAdvice,
+            ((topic == .tires || topic == .finish) && old.forecast != current.forecast) || time-stamp >= 15 || !old.compatible(with:current) ||
             (topic == .trendAhead && old.frontTrend != current.frontTrend) ||
             (topic == .trendBehind && old.rearTrend != current.rearTrend) ||
             !current.choices(for:topic).contains(where: { $0.move == advice?.move }) {
@@ -330,6 +336,8 @@ final class Radio: ObservableObject {
         stop()
         board = Board()
         race = Race()
+        stint = Stint()
+        tireForecast = nil
         gapHistory = GapHistory()
         last = 0
         alerts = AlertQueue()
@@ -391,6 +399,8 @@ final class Radio: ObservableObject {
         resetStrategy()
         source = nil
         race = Race()
+        stint = Stint()
+        tireForecast = nil
         gapHistory = GapHistory()
         alerts = AlertQueue()
         if state == "Listening" { state = "Signal lost" }
@@ -421,9 +431,11 @@ final class Radio: ObservableObject {
             if capture.count >= 65536 { flushCapture() }
             if savedBytes >= 256000000 { save() }
         }
+        let packet = Int(data[data.startIndex+6])
+        stint.observe(race,packet:packet,event:event,at:time)
         if event == CANCEL_CALL || event == FULL_SC || event == VIRTUAL_SC || event == RED_FLAG {
             gapHistory = GapHistory()
-        } else if data[data.startIndex+6] == 2 {
+        } else if packet == 2 {
             gapHistory.record(race,at:time)
         }
         if event == 3 { silence(); resetStrategy() }

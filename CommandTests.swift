@@ -7,7 +7,9 @@
             ("status", .ask(.status)), ("let me drive", .quiet),
             ("normal radio", .resume), ("protect position", .goal(.protect)),
             ("Should I push?", .strategy(.battle,"should i push")),
-            ("Can I make it on these tires?", .strategy(.tires,"can i make it on these tires")),
+            ("Can I make it on these tires?", .strategy(.finish,"can i make it on these tires")),
+            ("Tire life", .strategy(.tires,"tire life")),
+            ("Will my tyres reach the finish?", .strategy(.finish,"will my tyres reach the finish")),
             ("Should we box now?", .strategy(.stop,"should we box now")),
             ("Am I catching him?", .strategy(.trendAhead,"am i catching him")),
             ("Is the car behind closing?", .strategy(.trendBehind,"is the car behind closing")),
@@ -15,7 +17,7 @@
             ("Why?", .strategy(.explain,"why")), ("you're talking too much", .quiet)
         ]
         for (phrase,intent) in examples {
-            precondition(RadioIntent.parse(phrase,requireEngineer:false) == intent)
+            precondition(RadioIntent.parse(phrase,requireEngineer:false) == intent, phrase)
             precondition(RadioIntent.parse(phrase,requireEngineer:true) == nil)
             precondition(RadioIntent.parse("Hey Engineer, " + phrase + " please",requireEngineer:true) == intent)
         }
