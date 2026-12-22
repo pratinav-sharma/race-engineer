@@ -67,6 +67,21 @@ final class Radio: ObservableObject {
     }
     @Published var noisyRoom = false { didSet { pauseMic() } }
     @Published var quiet = false
+    @Published var raceGoal = RaceGoal.automatic {
+        didSet { resetStrategy() }
+    }
+    @Published var tacticalCalls = true
+    @Published var useAI = true {
+        didSet { cancelRequest() }
+    }
+    @Published private(set) var advice: Advice?
+    @Published private(set) var adviceSource = ""
+    @Published private(set) var strategyStatus = ""
+    private var watch = TacticalWatch()
+    private var request: StrategyRequest?
+    private var reasoning: Task<Void,Never>?
+    private var lastAdvice: (RaceSituation,Double)?
+    private var strategyAfter = 0.0
     private var addressUntil = 0.0
     private var micAfter = 0.0
     private var pendingLap: (lap: Int32, expires: Double)?
@@ -92,7 +107,22 @@ final class Radio: ObservableObject {
     private func restorePlayback() {
         try? AVAudioSession.sharedInstance().setCategory(.playback, options: [.mixWithOthers])
     }
+    private func cancelRequest() {
+        reasoning?.cancel()
+        reasoning = nil
+        request = nil
+        if !strategyStatus.isEmpty { strategyStatus = "" }
+    }
+
+    private func resetStrategy() {
+        cancelRequest()
+        watch = TacticalWatch()
+        lastAdvice = nil
+        if advice != nil { advice = nil; adviceSource = "" }
+    }
+
     func silence() {
+        cancelRequest()
         pendingLap = nil
         voice.stop()
         pauseMic()
@@ -102,6 +132,7 @@ final class Radio: ObservableObject {
         guard !message.isEmpty else { return }
         if urgent { silence() }
         if !urgent && voice.isSpeaking { return }
+        strategyAfter = now + 6
         transcript.insert(message, at: 0)
         if transcript.count > 5 { transcript.removeLast() }
         guard !muted else { return }
@@ -151,11 +182,19 @@ final class Radio: ObservableObject {
             }
             guard let intent, self.canListen(self.now) else { return }
             switch intent {
-            case .micOff: self.handsFree = false
+            case .micOff:
+                self.cancelRequest()
+                self.handsFree = false
+            case .goal(let goal):
+                self.raceGoal = goal
+                self.say("Race goal. " + goal.rawValue + ".",urgent:true)
+            case .strategy(let topic,let question):
+                self.askStrategy(topic,question:question)
             case .wake:
                 self.addressUntil = self.now + 5
                 self.prompt = "Ready"
             case .quiet:
+                self.cancelRequest()
                 self.quiet = true
                 self.prompt = "Important calls only"
             case .resume:
@@ -167,6 +206,81 @@ final class Radio: ObservableObject {
             }
         }
         listening = commands.isRunning
+    }
+
+    func askStrategy(_ topic: StrategyTopic, question: String = "Should we attack or conserve?") {
+        cancelRequest()
+        let time = now
+        guard time >= alerts.holdUntil, !voice.isSpeaking else {
+            strategyStatus = "Radio busy. Ask again after the call."
+            return
+        }
+        guard let snapshot = RaceSituation.read(race,at:time,goal:raceGoal) else {
+            strategyStatus = "Start the demo or drive in an active race for advice."
+            return
+        }
+        if topic == .explain {
+            if let advice, let (old,stamp) = lastAdvice, time-stamp < 15, old.compatible(with:snapshot) {
+                say(advice.reason,urgent:true)
+            } else {
+                say("Ask for a fresh strategy call.",urgent:true)
+            }
+            return
+        }
+        var pending = StrategyRequest(initial:snapshot,topic:topic,started:time)
+        let rank = useAI && snapshot.choices(for:topic).count > 1 && Strategist.available
+        pending.ready = !rank
+        request = pending
+        strategyStatus = rank ? "Comparing options on iPhone…" : "Waiting for a clear radio window"
+        guard rank else { return }
+        reasoning = Task { @MainActor [weak self] in
+            let choice = await Strategist.select(snapshot,topic:topic,question:question)
+            guard !Task.isCancelled, let self, self.request?.started == time else { return }
+            self.request?.selection = choice
+            self.request?.ready = true
+            self.strategyStatus = "Waiting for a clear radio window"
+        }
+    }
+
+    private func report(_ result: Advice, for situation: RaceSituation, usedAI: Bool) {
+        advice = result
+        lastAdvice = (situation,now)
+        adviceSource = usedAI ? "On-device AI" : "Local rules"
+        say(result.call)
+    }
+
+    private func updateStrategy(_ time: Double) {
+        guard let current = RaceSituation.read(race,at:time,goal:raceGoal) else {
+            if request != nil || advice != nil { resetStrategy() }
+            return
+        }
+        if let (old,stamp) = lastAdvice, time-stamp >= 15 || !old.compatible(with:current) {
+            lastAdvice = nil
+            advice = nil
+            adviceSource = ""
+        }
+        let clear = radioClear(&race,time) != 0 && time >= alerts.holdUntil &&
+                    !voice.isSpeaking && pendingLap == nil && UIApplication.shared.applicationState == .active
+        if let pending = request {
+            guard let result = pending.result(at:time,current:current) else {
+                cancelRequest()
+                strategyStatus = "Race conditions changed or the call expired. Ask again."
+                return
+            }
+            if !pending.ready && time-pending.started >= 3 {
+                reasoning?.cancel()
+                request?.ready = true
+                strategyStatus = "Using local rules"
+            }
+            guard clear, pending.ready else { return }
+            cancelRequest()
+            report(result.advice,for:current,usedAI:result.usedAI)
+            return
+        }
+        let canCall = clear && time >= strategyAfter && !quiet && tacticalCalls && !demo
+        if let call = watch.observe(current,at:time,clear:canCall) {
+            report(call,for:current,usedAI:false)
+        }
     }
 
     private func updateLapCall(_ time: Double) {
@@ -182,6 +296,7 @@ final class Radio: ObservableObject {
         if kind > 0 { answer(kind,urgent:false) }
     }
     func stop() {
+        resetStrategy()
         if recording { save() }
         timer?.invalidate()
         timer = nil
@@ -257,6 +372,7 @@ final class Radio: ObservableObject {
         guard last > 0, time-last >= 3 else { return }
         silence()
         last = 0
+        resetStrategy()
         source = nil
         race = Race()
         alerts = AlertQueue()
@@ -288,7 +404,7 @@ final class Radio: ObservableObject {
             if capture.count >= 65536 { flushCapture() }
             if savedBytes >= 256000000 { save() }
         }
-        if event == 3 { silence() }
+        if event == 3 { silence(); resetStrategy() }
         deliver(event,at:time)
         if event == 2 {
             pendingLap = (race.lap,time + 5)
@@ -320,6 +436,7 @@ final class Radio: ObservableObject {
         }
         deliver(0,at:time)
         updateLapCall(time)
+        updateStrategy(time)
         updateMic(time)
         board = Board(race,time)
         status = demo ? "Demo" : (board.connected ? "Live" : "Waiting for lap data")

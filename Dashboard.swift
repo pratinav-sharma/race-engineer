@@ -104,6 +104,40 @@ struct Dashboard: View {
             }.font(.subheadline.monospacedDigit()).padding().background(tile,in:RoundedRectangle(cornerRadius:14))
         }
     }
+    private var strategyPanel: some View {
+        VStack(alignment:.leading,spacing:10) {
+            HStack {
+                Text("RACE STRATEGY").font(.caption.bold()).foregroundColor(lime)
+                Spacer()
+                Button("Advise me") { radio.askStrategy(.battle) }
+                    .buttonStyle(.bordered).disabled(!b.connected)
+            }
+            if !radio.strategyStatus.isEmpty {
+                Text(radio.strategyStatus).font(.caption).foregroundStyle(.secondary)
+            }
+            if let advice = radio.advice {
+                Text(advice.call).font(.headline)
+                Text(advice.reason).font(.subheadline)
+                Text(radio.adviceSource).font(.caption).foregroundStyle(.secondary)
+            }
+            DisclosureGroup("Race goal · " + radio.raceGoal.rawValue) {
+                VStack(alignment:.leading,spacing:10) {
+                    Picker("Race goal",selection:$radio.raceGoal) {
+                        ForEach(RaceGoal.allCases,id:\.self) { goal in Text(goal.rawValue).tag(goal) }
+                    }.pickerStyle(.segmented)
+                    Toggle("Proactive tactics",isOn:$radio.tacticalCalls)
+                    Toggle("On-device AI",isOn:$radio.useAI)
+                    Text(Strategist.available
+                         ? "AI can compare two viable tactics when you ask. Instant calls use local rules."
+                         : "Using local rules. On-device AI needs an available Apple Intelligence model.")
+                        .font(.caption).foregroundStyle(.secondary)
+                    Text("Try “Should I push?”, “Why?”, “Protect position” or “Reset strategy”.")
+                        .font(.caption)
+                }.padding(.top,8)
+            }
+        }.padding().background(tile,in:RoundedRectangle(cornerRadius:14))
+    }
+
     private var controls: some View {
         VStack(alignment:.leading,spacing:10) {
             Toggle("Hands-free race radio",isOn:$radio.handsFree)
@@ -149,6 +183,7 @@ struct Dashboard: View {
                     Button("Exit demo and connect PS5") { radio.start() }.buttonStyle(.bordered)
                 } else if !b.connected { connection }
                 if b.connected { dataPanel }
+                strategyPanel
                 controls
                 VoiceSettings(voice: radio.voice) {
                     radio.say("Radio check. Loud and clear.",urgent:true)

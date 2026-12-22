@@ -6,9 +6,9 @@ plutil -lint Info.plist Apex.xcodeproj/project.pbxproj
 python3 check.py
 mkdir -p DerivedData
 xcrun clang -std=c17 -c Race.c -o DerivedData/StrategyRace.o
-xcrun swiftc -import-objc-header Race.h Strategy.swift StrategyTests.swift DerivedData/StrategyRace.o -o DerivedData/StrategyTests
+xcrun swiftc -import-objc-header Race.h Strategy.swift Strategist.swift StrategyTests.swift DerivedData/StrategyRace.o -o DerivedData/StrategyTests
 DerivedData/StrategyTests
-xcrun swiftc Commands.swift CommandTests.swift -o DerivedData/CommandTests
+xcrun swiftc -import-objc-header Race.h Strategy.swift Commands.swift CommandTests.swift DerivedData/StrategyRace.o -o DerivedData/CommandTests
 DerivedData/CommandTests
 xcrun swiftc Voice.swift VoiceTests.swift -o DerivedData/VoiceTests
 DerivedData/VoiceTests

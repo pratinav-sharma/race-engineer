@@ -48,6 +48,23 @@ import Foundation
         r.paused = 0; r.uid = 103
         precondition(!original.compatible(with:read()))
 
+        var request = StrategyRequest(initial: original,topic:.battle,started:10)
+        request.selection = 1
+        precondition(request.result(at:11,current:original)?.advice.move == .hold)
+        precondition(request.result(at:11,current:original)?.usedAI == true)
+        precondition(request.result(at:11,current:nil) == nil)
+        precondition(request.result(at:11,current:read()) == nil)
+        precondition(request.result(at:17,current:original) == nil)
+        var changed = original
+        changed.ahead = 1550
+        precondition(request.result(at:11,current:changed) == nil)
+        changed = original
+        changed.charge = 40
+        precondition(request.result(at:11,current:changed) == nil)
+        request.selection = 9
+        precondition(request.result(at:11,current:original)?.usedAI == false)
+        precondition(request.result(at:11,current:original)?.advice.move == .attack)
+
         var watch = TacticalWatch()
         for n in 0..<40 {
             precondition(watch.observe(original,at:Double(n)/10,clear:n < 30) == nil)

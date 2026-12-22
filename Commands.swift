@@ -21,6 +21,7 @@ enum Question: Int32, CaseIterable {
 
 enum RadioIntent: Equatable {
     case ask(Question), quiet, resume, micOff, wake
+    case strategy(StrategyTopic, String), goal(RaceGoal)
 
     // Whole phrases keep engine commentary and unrelated conversation out.
     static func parse(_ input: String, requireEngineer: Bool) -> RadioIntent? {
@@ -34,6 +35,12 @@ enum RadioIntent: Equatable {
         guard addressed || !requireEngineer else { return nil }
         switch phrase {
         case "": return addressed ? .wake : nil
+        case "why", "why is that", "explain that", "why that call": return .strategy(.explain,phrase)
+        case "protect position", "let s settle", "protect the podium": return .goal(.protect)
+        case "push for positions", "let s attack", "go for the win": return .goal(.attack)
+        case "adaptive strategy", "reset strategy": return .goal(.automatic)
+        case "strategy", "race strategy", "what s the strategy", "what should i do":
+            return .strategy(.battle,phrase)
         case "quiet", "quiet radio", "important calls only", "less chatter", "shut up",
              "let me drive", "let me concentrate", "you re talking too much": return .quiet
         case "normal radio", "resume updates", "keep me updated", "keep me updated again": return .resume
@@ -49,8 +56,20 @@ enum RadioIntent: Equatable {
         case "last lap", "last lap time", "lap time", "best lap", "pace", "what was my last lap": return .ask(.pace)
         case "damage", "wing", "front wing", "wing damage", "how s my wing", "any damage": return .ask(.damage)
         case "race update", "position", "status", "race status", "what s my position": return .ask(.status)
-        default: return nil
+        default: break
         }
+        // Require a question and a race subject. Ignore commentary and long conversations.
+        guard words.count <= 22, let first = words.first,
+              ["should","can","do","what","when","how","could","would","is"].contains(first),
+              words.contains(where: { ["i","we","my","our","the"].contains($0) }) else { return nil }
+        let tokens = Set(words)
+        let topics: [(StrategyTopic,Set<String>)] = [
+            (.wing,["wing","damage","repair"]), (.stop,["pit","pitting","box","boxing","stop"]),
+            (.tires,["tires","tyres","wear","rubber"]), (.energy,["battery","energy","ers","deploy","overtake"]),
+            (.battle,["attack","push","defend","defense","defence","hold","pass","strategy","podium"])
+        ]
+        guard let topic = topics.first(where: { !$0.1.isDisjoint(with:tokens) })?.0 else { return nil }
+        return .strategy(topic,phrase)
     }
 }
 
