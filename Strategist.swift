@@ -58,6 +58,8 @@ enum Strategist {
             ERS percent \(value(situation.charge)), worst wear percent \(value(situation.wear)),
             wing damage percent \(value(situation.wing)), game pit lap \(value(situation.planned)).
             Milliseconds ahead \(value(situation.ahead)), behind \(value(situation.behind)).
+            Recent interval changes over about five seconds (not lap pace):
+            \(situation.frontTrend?.summary(ahead:true) ?? "Ahead unknown"), \(situation.rearTrend?.summary(ahead:false) ?? "Behind unknown").
             Driver asks: \(question.prefix(160))
             Attack: \(options[0].call) \(options[0].reason)
             Hold: \(options[1].call) \(options[1].reason)
@@ -83,7 +85,12 @@ struct StrategyRequest {
         let options = current.choices(for:topic)
         guard !options.isEmpty,
               options.map(\.move) == initial.choices(for:topic).map(\.move) else { return nil }
-        if let selection, options.indices.contains(selection) { return (options[selection], true) }
+        // A model answer based on a vanishing or reversing interval loses its basis.
+        if let selection, options.indices.contains(selection),
+           initial.frontTrend?.sameDirection(as:current.frontTrend) != false,
+           initial.rearTrend?.sameDirection(as:current.rearTrend) != false {
+            return (options[selection], true)
+        }
         return (options[0],false)
     }
 }

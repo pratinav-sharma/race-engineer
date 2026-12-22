@@ -5,7 +5,7 @@ enum RaceGoal: String, CaseIterable {
 }
 
 enum StrategyTopic: String {
-    case battle, energy, stop, tires, wing, explain
+    case battle, energy, stop, tires, wing, explain, trendAhead, trendBehind
 }
 
 struct Advice: Equatable {
@@ -28,6 +28,8 @@ struct RaceSituation {
     let driver, lap, position, total: Int
     let goal: RaceGoal
     var ahead, behind, charge, wing, wear, planned: Int?
+    var frontCar: Int32 = 0, rearCar: Int32 = 0
+    var frontTrend: GapChange?, rearTrend: GapChange?
     var caution = false, rain = false, inPit = false
 
     static func read(_ state: Race, at time: Double, goal: RaceGoal) -> RaceSituation? {
@@ -37,6 +39,8 @@ struct RaceSituation {
               (1...22).contains(r.pos), r.lap > 0, r.total >= r.lap else { return nil }
         var s = RaceSituation(session:r.uid, driver:Int(r.player), lap:Int(r.lap),
                               position:Int(r.pos), total:Int(r.total), goal:goal)
+        s.frontCar = r.aheadCar
+        s.rearCar = r.behindCar
         s.ahead = r.pos > 1 && r.gap > 0 ? Int(r.gap) : nil
         s.behind = r.behind > 0 ? Int(r.behind) : nil
         s.inPit = r.pit != 0
@@ -69,6 +73,7 @@ struct RaceSituation {
     // Never reuse a decision across a session change, lap, stop, or position change.
     func compatible(with other: RaceSituation) -> Bool {
         session == other.session && driver == other.driver && lap == other.lap &&
+        frontCar == other.frontCar && rearCar == other.rearCar &&
         position == other.position && total == other.total && goal == other.goal &&
         inPit == other.inPit && caution == other.caution && rain == other.rain &&
         planned == other.planned && wing == other.wing && risk == other.risk &&
@@ -86,6 +91,16 @@ struct RaceSituation {
         if caution || inPit {
             return [Advice(.hold, inPit ? "In the pits. Reassess on exit." : "Wait for green.",
                            "Race strategy is paused until normal racing resumes.")]
+        }
+        if topic == .trendAhead || topic == .trendBehind {
+            let front = topic == .trendAhead
+            if front && position == 1 {
+                return [Advice(.monitor,"You're leading.","No car ahead in the standings.")]
+            }
+            if let trend = front ? frontTrend : rearTrend {
+                return [trend.reply(ahead:front)]
+            }
+            return [Advice(.monitor,"No reliable trend yet.","Need six seconds with the same active rival on this lap.")]
         }
         if topic == .stop {
             if let planned {
@@ -189,5 +204,96 @@ struct TacticalWatch {
         lastCall = time
         announced = first.move
         return first
+    }
+}
+
+// A short change in the timing interval, never a lap pace or catch prediction.
+enum GapChange: Equatable {
+    case closing(Int), opening(Int), steady, variable  // amounts in tenths of a second
+
+    func summary(ahead: Bool) -> String {
+        let side = ahead ? "Front gap" : "Rear gap"
+        switch self {
+        case .closing(let n): return "\(side) closing \(n/10).\(n%10)s"
+        case .opening(let n): return "\(side) opening \(n/10).\(n%10)s"
+        case .steady: return "\(side) steady"
+        case .variable: return "\(side) fluctuating"
+        }
+    }
+
+    func sameDirection(as other: GapChange?) -> Bool {
+        switch (self,other) {
+        case (.closing,.closing), (.opening,.opening), (.steady,.steady), (.variable,.variable): return true
+        default: return false
+        }
+    }
+
+    func reply(ahead: Bool) -> Advice {
+        let noun = ahead ? "Gap ahead" : "Gap behind"
+        let call: String
+        switch self {
+        case .closing(let n), .opening(let n):
+            let closing = self == .closing(n)
+            let action = ahead ? (closing ? "We gained" : "We lost") : (closing ? "Car behind gained" : "Car behind lost")
+            let amount = n < 10 ? "\(n) tenths" : "\(n/10) point \(n%10) seconds"
+            call = "\(action) \(amount) in five seconds."
+        case .steady: call = "\(noun) is steady."
+        case .variable: call = "\(noun) is fluctuating."
+        }
+        return Advice(.monitor,call,"Compared one-second median gaps about five seconds apart for the same car.")
+    }
+}
+
+struct GapHistory {
+    private struct Track {
+        var car: Int32 = 0
+        var samples: [(time: Double, gap: Int)] = []
+
+        mutating func record(car: Int32, gap: Int32, at time: Double) {
+            guard car != 0, gap > 0 else { self = Track(); return }
+            if self.car != car || samples.last.map({ time < $0.time || time - $0.time >= 0.5 }) == true {
+                self = Track(car:car)
+            }
+            // Cap storage even at high UDP rates. Never sample a timer's cached lap packet.
+            if let last = samples.last, time - last.time < 0.09 { return }
+            samples.removeAll { time - $0.time > 6.1 }
+            samples.append((time,Int(gap)))
+        }
+
+        func change(at time: Double) -> GapChange? {
+            guard let end = samples.last?.time, let first = samples.first?.time,
+                  time >= end, time-end < 0.5, end-first >= 5.9 else { return nil }
+            func median(_ age: Double) -> Int? {
+                let values = samples.compactMap { abs(end-$0.time-age) <= 0.5 ? $0.gap : nil }.sorted()
+                return values.count >= 3 ? values[values.count/2] : nil
+            }
+            guard let old = median(5.5), let mid = median(3), let new = median(0.5) else { return nil }
+            if mid < min(old,new)-100 || mid > max(old,new)+100 { return .variable }
+            let delta = new-old
+            guard abs(delta) >= 150 else { return .steady }
+            let tenths = (abs(delta)+50)/100
+            return delta < 0 ? .closing(tenths) : .opening(tenths)
+        }
+    }
+
+    private var front = Track(), rear = Track()
+    private var previous: RaceSituation?
+
+    mutating func record(_ r: Race, at time: Double) {
+        guard let s = RaceSituation.read(r,at:time,goal:.automatic), !s.inPit, !s.caution else {
+            self = GapHistory()
+            return
+        }
+        if let old = previous, old.session != s.session || old.driver != s.driver ||
+            old.position != s.position || old.lap != s.lap || old.rain != s.rain {
+            self = GapHistory()
+        }
+        previous = s
+        front.record(car:r.aheadCar,gap:r.gap,at:time)
+        rear.record(car:r.behindCar,gap:r.behind,at:time)
+    }
+
+    func changes(at time: Double) -> (ahead: GapChange?, behind: GapChange?) {
+        (front.change(at:time),rear.change(at:time))
     }
 }

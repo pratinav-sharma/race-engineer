@@ -44,6 +44,14 @@ enum RadioIntent: Equatable {
         case "quiet", "quiet radio", "important calls only", "less chatter", "shut up",
              "let me drive", "let me concentrate", "you re talking too much": return .quiet
         case "normal radio", "resume updates", "keep me updated", "keep me updated again": return .resume
+        case "am i catching him", "are we catching him", "are we closing", "am i closing",
+             "are we gaining", "am i gaining", "am i losing time", "are we losing time",
+             "are we catching the car ahead", "am i catching the car ahead", "gap trend ahead":
+            return .strategy(.trendAhead,phrase)
+        case "is he catching me", "is he catching us", "is he gaining", "is he closing",
+             "is the car behind catching me", "is the car behind closing", "is the car behind gaining",
+             "are they catching me", "are they gaining on me", "am i pulling away", "gap trend behind":
+            return .strategy(.trendBehind,phrase)
         case "gap", "gaps", "gap ahead", "gap behind", "what s the gap", "what is the gap",
              "what s the gap ahead", "what s the gap behind", "how far behind is he",
              "how far ahead is he": return .ask(.gaps)
@@ -152,7 +160,8 @@ final class Commands {
             request = req
             req.requiresOnDeviceRecognition = true
             req.shouldReportPartialResults = true
-            req.contextualStrings = Question.allCases.map { $0.title }
+            req.contextualStrings = Question.allCases.map { $0.title } +
+                ["Am I catching him", "Is the car behind closing", "Should I push", "Protect position"]
             input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in req.append(buffer) }
             tapped = true
             engine.prepare()

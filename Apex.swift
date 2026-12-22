@@ -77,6 +77,7 @@ final class Radio: ObservableObject {
     @Published private(set) var advice: Advice?
     @Published private(set) var adviceSource = ""
     @Published private(set) var strategyStatus = ""
+    private var gapHistory = GapHistory()
     private var watch = TacticalWatch()
     private var request: StrategyRequest?
     private var reasoning: Task<Void,Never>?
@@ -208,6 +209,14 @@ final class Radio: ObservableObject {
         listening = commands.isRunning
     }
 
+    private func situation(at time: Double) -> RaceSituation? {
+        guard var snapshot = RaceSituation.read(race,at:time,goal:raceGoal) else { return nil }
+        let trends = gapHistory.changes(at:time)
+        snapshot.frontTrend = trends.ahead
+        snapshot.rearTrend = trends.behind
+        return snapshot
+    }
+
     func askStrategy(_ topic: StrategyTopic, question: String = "Should we attack or conserve?") {
         cancelRequest()
         let time = now
@@ -215,7 +224,7 @@ final class Radio: ObservableObject {
             strategyStatus = "Radio busy. Ask again after the call."
             return
         }
-        guard let snapshot = RaceSituation.read(race,at:time,goal:raceGoal) else {
+        guard let snapshot = situation(at:time) else {
             strategyStatus = "Start the demo or drive in an active race for advice."
             return
         }
@@ -252,11 +261,13 @@ final class Radio: ObservableObject {
     }
 
     private func updateStrategy(_ time: Double) {
-        guard let current = RaceSituation.read(race,at:time,goal:raceGoal) else {
+        guard let current = situation(at:time) else {
             if request != nil || advice != nil { resetStrategy() }
             return
         }
         if let (old,stamp,topic) = lastAdvice, time-stamp >= 15 || !old.compatible(with:current) ||
+            (topic == .trendAhead && old.frontTrend != current.frontTrend) ||
+            (topic == .trendBehind && old.rearTrend != current.rearTrend) ||
             !current.choices(for:topic).contains(where: { $0.move == advice?.move }) {
             lastAdvice = nil
             advice = nil
@@ -319,6 +330,7 @@ final class Radio: ObservableObject {
         stop()
         board = Board()
         race = Race()
+        gapHistory = GapHistory()
         last = 0
         alerts = AlertQueue()
         tick = 0
@@ -379,6 +391,7 @@ final class Radio: ObservableObject {
         resetStrategy()
         source = nil
         race = Race()
+        gapHistory = GapHistory()
         alerts = AlertQueue()
         if state == "Listening" { state = "Signal lost" }
     }
@@ -407,6 +420,11 @@ final class Radio: ObservableObject {
             capture.append(data)
             if capture.count >= 65536 { flushCapture() }
             if savedBytes >= 256000000 { save() }
+        }
+        if event == CANCEL_CALL || event == FULL_SC || event == VIRTUAL_SC || event == RED_FLAG {
+            gapHistory = GapHistory()
+        } else if data[data.startIndex+6] == 2 {
+            gapHistory.record(race,at:time)
         }
         if event == 3 { silence(); resetStrategy() }
         if event >= 4 && event <= 10 { resetStrategy() }
@@ -443,7 +461,7 @@ final class Radio: ObservableObject {
         updateLapCall(time)
         updateStrategy(time)
         updateMic(time)
-        board = Board(race,time)
+        board = Board(race,time,trends:gapHistory.changes(at:time))
         status = demo ? "Demo" : (board.connected ? "Live" : "Waiting for lap data")
     }
     func toggle() {

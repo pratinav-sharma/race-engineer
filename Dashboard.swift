@@ -7,7 +7,10 @@ struct Board {
     var front = "—", rear = "—", compound = "Tires", wing = "—"
     var flag = "", penalty = "", plan = "No confirmed pit window"
     init() {}
-    init(_ input: Race, _ time: Double) {
+    var trends = ""
+    init(_ input: Race, _ time: Double, trends changes: (ahead: GapChange?, behind: GapChange?)) {
+        trends = [changes.ahead?.summary(ahead:true),changes.behind?.summary(ahead:false)]
+            .compactMap { $0 }.joined(separator:"  ·  ")
         var r = input
         let session = fresh(&r,1,time) != 0
         let status = fresh(&r,7,time) != 0
@@ -112,6 +115,10 @@ struct Dashboard: View {
                 Button("Advise me") { radio.askStrategy(.battle) }
                     .buttonStyle(.bordered).disabled(!b.connected)
             }
+            if !b.trends.isEmpty {
+                Text("~5s  ·  " + b.trends).font(.caption.monospacedDigit())
+                    .foregroundStyle(.secondary)
+            }
             if !radio.strategyStatus.isEmpty {
                 Text(radio.strategyStatus).font(.caption).foregroundStyle(.secondary)
             }
@@ -131,6 +138,8 @@ struct Dashboard: View {
                          ? "AI can compare two viable tactics when you ask. Instant calls use local rules."
                          : "Using local rules. On-device AI needs an available Apple Intelligence model.")
                         .font(.caption).foregroundStyle(.secondary)
+                    Text("Try “Am I catching him?” or “Is the car behind closing?”")
+                        .font(.caption)
                     Text("Try “Should I push?”, “Why?”, “Protect position” or “Reset strategy”.")
                         .font(.caption)
                 }.padding(.top,8)

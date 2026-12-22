@@ -9,6 +9,9 @@
             ("Should I push?", .strategy(.battle,"should i push")),
             ("Can I make it on these tires?", .strategy(.tires,"can i make it on these tires")),
             ("Should we box now?", .strategy(.stop,"should we box now")),
+            ("Am I catching him?", .strategy(.trendAhead,"am i catching him")),
+            ("Is the car behind closing?", .strategy(.trendBehind,"is the car behind closing")),
+            ("Am I pulling away?", .strategy(.trendBehind,"am i pulling away")),
             ("Why?", .strategy(.explain,"why")), ("you're talking too much", .quiet)
         ]
         for (phrase,intent) in examples {
@@ -16,7 +19,7 @@
             precondition(RadioIntent.parse(phrase,requireEngineer:true) == nil)
             precondition(RadioIntent.parse("Hey Engineer, " + phrase + " please",requireEngineer:true) == intent)
         }
-        for phrase in ["", "stop", "time", "the driver behind is approaching", "box box", "he should push", "the battery is low", "should I order dinner"] {
+        for phrase in ["", "stop", "time", "the driver behind is approaching", "box box", "he should push", "the battery is low", "should I order dinner", "he is catching us", "am I catching the bus"] {
             precondition(RadioIntent.parse(phrase,requireEngineer:false) == nil)
         }
         precondition(RadioIntent.parse("stop listening",requireEngineer:true) == .micOff)

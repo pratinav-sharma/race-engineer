@@ -1,7 +1,62 @@
 import Foundation
 
 @main struct StrategyTests {
+    static func testIntervals() {
+        var r = Race()
+        r.uid = 88; r.active = 1; r.race = 1; r.pos = 6; r.lap = 3; r.total = 15
+        r.aheadCar = 3; r.behindCar = 2
+        var history = GapHistory()
+        func sample(_ tick: Int, _ ahead: Int32, _ rear: Int32) {
+            let time = 10 + Double(tick)/10
+            r.seen.1 = time; r.seen.2 = time; r.gap = ahead; r.behind = rear
+            history.record(r,at:time)
+        }
+        for i in 0...60 {
+            sample(i,i == 58 ? 4200 : 1800-Int32(i)*8,1300+Int32(i)*6)
+            if i == 30 { precondition(history.changes(at:13).ahead == nil) }
+        }
+        let changes = history.changes(at:16)
+        precondition(changes.ahead == .closing(4) && changes.behind == .opening(3))
+        precondition(history.changes(at:16.5).ahead == nil)
+        var s = RaceSituation.read(r,at:16,goal:.automatic)!
+        s.frontTrend = changes.ahead; s.rearTrend = changes.behind
+        precondition(s.choices(for:.trendAhead)[0].call == "We gained 4 tenths in five seconds.")
+        precondition(s.choices(for:.trendBehind)[0].call == "Car behind lost 3 tenths in five seconds.")
+        precondition(GapChange.closing(5).reply(ahead:false).call.hasPrefix("Car behind gained"))
+        precondition(GapChange.opening(5).reply(ahead:true).call.hasPrefix("We lost"))
+        s.charge = 75; s.wing = 0; s.wear = 25; s.ahead = 800
+        let request = StrategyRequest(initial:s,topic:.battle,started:16,selection:1,ready:true)
+        precondition(request.result(at:17,current:s)?.usedAI == true)
+        var changed = s
+        changed.frontTrend = .opening(3)
+        precondition(request.result(at:17,current:changed)?.usedAI == false)
+        changed.frontTrend = nil
+        precondition(request.result(at:17,current:changed)?.usedAI == false)
+        r.aheadCar = 4
+        sample(61,1200,1666)
+        precondition(history.changes(at:16.1).ahead == nil && history.changes(at:16.1).behind != nil)
+        precondition(!s.compatible(with:RaceSituation.read(r,at:16.1,goal:.automatic)!))
+        r.caution = 1
+        sample(62,1200,1600)
+        precondition(history.changes(at:16.2).behind == nil)
+        r.caution = 0
+        for i in 63...123 {
+            sample(i,(88...98).contains(i) ? 1500 : 1000, 900+Int32(i%3)*10)
+        }
+        precondition(history.changes(at:22.3).ahead == .variable)
+        precondition(history.changes(at:22.3).behind == .steady)
+        sample(130,1100,910)
+        precondition(history.changes(at:23).ahead == nil)
+        for i in 131...191 { sample(i,1100,910) }
+        precondition(history.changes(at:29.1).ahead == .steady)
+        r.lap += 1
+        sample(192,1200,910)
+        precondition(history.changes(at:29.2).ahead == nil)
+        print("Interval checks passed — direction, outlier, reversal, freshness, rival swap, caution and lap.")
+    }
+
     static func main() async {
+        testIntervals()
         var r = Race()
         r.uid = 101
         r.race = 1; r.active = 1; r.lap = 4; r.total = 15; r.pos = 6
