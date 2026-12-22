@@ -1,4 +1,4 @@
-# Apex Radio 0.5.0 — strategy and voice test drive
+# Apex Radio 0.5.1 — strategy and voice test drive
 
 Use one of the two paths below. The phone runs independently after installation. The Mac receiver is a standalone alternative if signing takes time. Choose one destination in the game.
 
@@ -8,6 +8,14 @@ Use one of the two paths below. The phone runs independently after installation.
 2. Enable **Hands-free race radio**, grant the two permissions and start the **36-second demo**. In the first eight seconds say “Should I push?” or tap **Advise me**. The simulated car is P6, inside a second of the car ahead. Ask “Why?” before the safety car appears at nine seconds. The explanation comes from the supporting telemetry for the last valid call.
 3. Expand **Race goal**. Try “Protect position”, “Push for positions” and “Reset strategy”. Adaptive favors gains off the podium and requires more battery and space behind when defending a podium. Push still respects damage, caution and defensive limits. The selected goal stays until changed or the app restarts. “Quiet” suppresses automatic tactics and ordinary lap summaries. Direct questions, imminent planned stops and incident alerts remain available.
 4. For live testing, exit the demo. On a clear straight compare the gap and ERS shown in **Race Strategy** with the game. Check that braking or sustained steering delays a new tactic. Record timing, unexpected silence and false positives. Live tactical calls start after lap one and are disabled in the demo.
+
+### Test gap trends
+
+Run the demo again with hands-free enabled. Around six seconds in, ask “Am I catching him?” before the safety car at nine seconds. In a live race, try “Is the car behind closing?” or “Am I pulling away?” on a straight. The Race Strategy panel shows recent changes even if the mic is off. Front gap closing means you gained. Rear gap closing means the other car gained.
+
+The app keeps about six seconds of lap packets in memory. It compares median gaps in two one-second windows about five seconds apart. Changes below 0.15 seconds count as steady. A mid-window reversal of more than 0.10 seconds outside the endpoint range counts as fluctuating. These initial thresholds need testing on track. Changes describe recent timing only and cannot predict a pass or lap pace.
+
+The interval needs a unique active rival on the same lap outside the pits. A missing gap, rival change or half-second sampling interruption clears that comparison. Lap and position changes, cautions, flashbacks and session resets restart both. A pending model choice falls back to current local rules if a trend used in the prompt disappears or reverses. The trend readout itself works without Apple Intelligence and adds no unsolicited speech.
 
 ### What makes the decision
 
