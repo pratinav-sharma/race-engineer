@@ -1,7 +1,7 @@
 import Foundation
 
 @main struct StrategyTests {
-    static func main() {
+    static func main() async {
         var r = Race()
         r.uid = 101
         r.race = 1; r.active = 1; r.lap = 4; r.total = 15; r.pos = 6
@@ -71,6 +71,32 @@ import Foundation
         }
         precondition(watch.observe(original,at:4,clear:true)?.move == .attack)
         for n in 41...500 { precondition(watch.observe(original,at:Double(n)/10,clear:true) == nil) }
+        watch = TacticalWatch()
+        watch.acknowledged(at:0)
+        for n in 0..<100 { precondition(watch.observe(original,at:Double(n)/10,clear:true) == nil) }
+        var narrow = original
+        narrow.ahead = 980; narrow.behind = 950; narrow.charge = 50; narrow.wear = 63
+        precondition(narrow.choices(for:.battle).map(\.move) == [.defend])
+        precondition(request.result(at:11,current:narrow) == nil)
+        if CommandLine.arguments.contains("--model") {
+            if Strategist.available {
+                var marginal = original
+                marginal.ahead = 980
+                marginal.behind = 1850
+                marginal.charge = 50
+                marginal.wear = 63
+                for sample in [original,marginal] {
+                    let question = "Should we attack now or hold position?"
+                    let start = ProcessInfo.processInfo.systemUptime
+                    let index = await Strategist.select(sample,topic:.battle,question:question)
+                    guard let index, sample.choices(for:.battle).indices.contains(index) else {
+                        fatalError("Model returned no eligible choice.")
+                    }
+                    let seconds = ProcessInfo.processInfo.systemUptime - start
+                    print("Synthetic Mac model test", question, sample.choices(for:.battle)[index].move, seconds)
+                }
+            } else { print("Model unavailable. Skipping model test.") }
+        }
         print("Strategy tests passed — freshness, position, objectives, risks, pit plans and timing.")
     }
 }

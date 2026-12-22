@@ -28,7 +28,7 @@ static void demo(void){
         if(tick==170)assert(!r.returning&&windowOK(&r,t));
         if(tick==0){
             assert(r.compound==17&&r.age==2&&r.energy==2560000&&r.temp[3]==98);
-            assert(r.bestMS==87500&&r.lastMS==87921&&r.behind==1230);
+            assert(r.bestMS==87500&&r.lastMS==87921&&r.behind==1230&&r.gap==900);
             assert(radioLine(&r,REQUEST_ERS,t,text,sizeof text)>0&&strstr(text,"64 percent"));
             assert(radioLine(&r,REQUEST_GAPS,t,text,sizeof text)>0&&strstr(text,"1.23 behind"));
         }

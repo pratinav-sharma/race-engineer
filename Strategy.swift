@@ -57,6 +57,12 @@ struct RaceSituation {
     private var finalLap: Bool { lap == total }
     private var pressure: Bool { behind.map { $0 <= 900 } ?? false }
     private var close: Bool { ahead.map { $0 <= 1000 } ?? false }
+    private var deploymentReady: Bool { charge.map { $0 >= (finalLap ? 15 : protecting ? 70 : 50) } ?? false }
+    // Two marginal conditions together rule out a discretionary attack.
+    private var tightMargin: Bool {
+        guard let behind, let wear, let charge else { return false }
+        return behind < 1500 && (wear >= 55 || charge < 60)
+    }
     private var risk: Bool { (wing ?? 0) >= 10 || (wear ?? 0) >= 65 }
     private var low: Bool { charge.map { $0 < 25 } ?? false }
 
@@ -66,7 +72,10 @@ struct RaceSituation {
         position == other.position && total == other.total && goal == other.goal &&
         inPit == other.inPit && caution == other.caution && rain == other.rain &&
         planned == other.planned && wing == other.wing && risk == other.risk &&
-        pressure == other.pressure && close == other.close && low == other.low
+        pressure == other.pressure && close == other.close && low == other.low &&
+        tightMargin == other.tightMargin && deploymentReady == other.deploymentReady && (charge == nil) == (other.charge == nil) &&
+        (ahead == nil) == (other.ahead == nil) && (behind == nil) == (other.behind == nil) &&
+        (!protecting || ((behind ?? 0) < 2500) == ((other.behind ?? 0) < 2500))
     }
 
     private func gap(_ ms: Int) -> String { String(format:"%.2f",Double(ms)/1000) }
@@ -117,13 +126,16 @@ struct RaceSituation {
             return [Advice(.protect,position <= 3 ? "Protect the podium." : "Hold position for now.",
                            "P\(position). \(goal == .protect ? "You requested a defensive race." : "Protect track position while on the podium.")")]
         }
-        let enough = charge >= (finalLap ? 15 : protecting ? 70 : 50)
-        if close && enough {
+        if close && deploymentReady {
             guard let behind else {
                 return [Advice(.clarify,"What’s the gap behind?","Rear gap unavailable. Cannot assess the defensive risk.")]
             }
             guard wing != nil && wear != nil else {
                 return [Advice(.clarify,"Is the car undamaged?","Fresh wear and wing data are missing.")]
+            }
+            if tightMargin {
+                return [Advice(.defend,"Keep battery for defense.",
+                               "Only \(gap(behind))s behind. Limited margin with \(wear ?? 0)% wear and about \(charge)% ERS.")]
             }
             if let ahead {
                 let attack = Advice(.attack,"Use battery on the next straight.",
@@ -137,7 +149,10 @@ struct RaceSituation {
         if position > 1 && ahead == nil {
             return [Advice(.clarify,"What’s the gap ahead?","Missing gap data is not a zero interval.")]
         }
-        if !enough && !finalLap { return [save] }
+        if !deploymentReady && !finalLap { return [save] }
+        if behind == nil {
+            return [Advice(.clarify,"What’s the gap behind?","No validated rear gap. Check the in-game timing display.")]
+        }
         return [Advice(.hold,"Hold position for now.","P\(position). No clear attack or immediate rear threat in the available data.")]
     }
 }
@@ -150,6 +165,11 @@ struct TacticalWatch {
     private var lastSeen = 0.0
     private var lastCall = -Double.infinity
     private var announced: Advice.Move?
+
+    // Avoid immediately contradicting an explicit hold request with an automatic attack.
+    mutating func acknowledged(at time: Double) {
+        lastCall = time
+    }
 
     mutating func observe(_ current: RaceSituation?, at time: Double, clear: Bool) -> Advice? {
         defer { prior = current; lastSeen = time }

@@ -267,7 +267,8 @@ int demoPacket(int t,int id,uint8_t *p,int cap){
     case 2:
         a[32]=6;a[33]=(uint8_t)(3+t/180);a[45]=2;
         put32(a,t<180?87921:87700);
-        put32(a+14,2500-4*t);
+        // Early demo gives the strategist a close, dry battle before the safety car.
+        put32(a+14,t<90?900-3*t:2500-4*t);
         a[57+32]=7;a[57+45]=2;put32(a+57+14,1230+t);
         if(t>=300)a[38]=5;
         break;

@@ -80,7 +80,7 @@ final class Radio: ObservableObject {
     private var watch = TacticalWatch()
     private var request: StrategyRequest?
     private var reasoning: Task<Void,Never>?
-    private var lastAdvice: (RaceSituation,Double)?
+    private var lastAdvice: (RaceSituation,Double,StrategyTopic)?
     private var strategyAfter = 0.0
     private var addressUntil = 0.0
     private var micAfter = 0.0
@@ -220,7 +220,8 @@ final class Radio: ObservableObject {
             return
         }
         if topic == .explain {
-            if let advice, let (old,stamp) = lastAdvice, time-stamp < 15, old.compatible(with:snapshot) {
+            if let advice, let (old,stamp,previousTopic) = lastAdvice, time-stamp < 15,
+               old.compatible(with:snapshot), snapshot.choices(for:previousTopic).contains(where: { $0.move == advice.move }) {
                 say(advice.reason,urgent:true)
             } else {
                 say("Ask for a fresh strategy call.",urgent:true)
@@ -236,15 +237,16 @@ final class Radio: ObservableObject {
         reasoning = Task { @MainActor [weak self] in
             let choice = await Strategist.select(snapshot,topic:topic,question:question)
             guard !Task.isCancelled, let self, self.request?.started == time else { return }
+            guard self.now - time < 3 else { return }
             self.request?.selection = choice
             self.request?.ready = true
             self.strategyStatus = "Waiting for a clear radio window"
         }
     }
 
-    private func report(_ result: Advice, for situation: RaceSituation, usedAI: Bool) {
+    private func report(_ result: Advice, for situation: RaceSituation, topic: StrategyTopic, usedAI: Bool) {
         advice = result
-        lastAdvice = (situation,now)
+        lastAdvice = (situation,now,topic)
         adviceSource = usedAI ? "On-device AI" : "Local rules"
         say(result.call)
     }
@@ -254,7 +256,8 @@ final class Radio: ObservableObject {
             if request != nil || advice != nil { resetStrategy() }
             return
         }
-        if let (old,stamp) = lastAdvice, time-stamp >= 15 || !old.compatible(with:current) {
+        if let (old,stamp,topic) = lastAdvice, time-stamp >= 15 || !old.compatible(with:current) ||
+            !current.choices(for:topic).contains(where: { $0.move == advice?.move }) {
             lastAdvice = nil
             advice = nil
             adviceSource = ""
@@ -274,12 +277,13 @@ final class Radio: ObservableObject {
             }
             guard clear, pending.ready else { return }
             cancelRequest()
-            report(result.advice,for:current,usedAI:result.usedAI)
+            watch.acknowledged(at:time)
+            report(result.advice,for:current,topic:pending.topic,usedAI:result.usedAI)
             return
         }
         let canCall = clear && time >= strategyAfter && !quiet && tacticalCalls && !demo
         if let call = watch.observe(current,at:time,clear:canCall) {
-            report(call,for:current,usedAI:false)
+            report(call,for:current,topic:.battle,usedAI:false)
         }
     }
 
@@ -405,6 +409,7 @@ final class Radio: ObservableObject {
             if savedBytes >= 256000000 { save() }
         }
         if event == 3 { silence(); resetStrategy() }
+        if event >= 4 && event <= 10 { resetStrategy() }
         deliver(event,at:time)
         if event == 2 {
             pendingLap = (race.lap,time + 5)

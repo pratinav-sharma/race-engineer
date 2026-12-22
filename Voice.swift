@@ -147,8 +147,10 @@ struct VoiceSettings: View {
         } label: {
             Label("Engineer voice", systemImage: "waveform")
         }
+        #if os(iOS)
         .onChange(of: phase) { value in
             if value == .active { voice.refresh() }
         }
+        #endif
     }
 }
