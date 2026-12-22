@@ -20,6 +20,7 @@ enum { REQUEST_GAPS=20, REQUEST_TYRES, REQUEST_PLAN, REQUEST_ERS,
 int feed(Race *r,const uint8_t *p,int n,double now);
 int fresh(const Race *r,int id,double now);
 int radioClear(const Race *r,double now);
+int lapRadioKind(const Race *r,double now,int quiet);
 int windowOK(const Race *r,double now);
 int radioLine(const Race *r, int kind, double now, char *out, int cap);
 int demoPacket(int tick,int kind,uint8_t *out,int cap);

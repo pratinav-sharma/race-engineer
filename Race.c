@@ -23,6 +23,11 @@ int radioClear(const Race *r,double now){
 static int running(const Race *r,double now){
     return fresh(r,1,now)&&fresh(r,2,now)&&r->active&&r->race&&!r->paused&&!r->red;
 }
+int lapRadioKind(const Race *r,double now,int quiet){
+    if(!running(r,now)||r->pit||r->caution)return 0;
+    if(!quiet)return LAP_CALL;
+    return windowOK(r,now)&&r->ideal<=r->lap+1 ? REQUEST_PLAN : 0;
+}
 int windowOK(const Race *r,double now){
     return running(r,now)&&!r->pit&&!r->caution&&!r->rain&&!r->blocked&&r->lap>0&&
         r->ideal>=r->lap&&r->ideal<r->total&&(!r->latest||r->latest>=r->ideal);

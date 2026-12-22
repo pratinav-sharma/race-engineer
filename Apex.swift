@@ -44,15 +44,29 @@ final class Radio: ObservableObject {
     private var savedBytes = 0
     @Published var demo = false
     @Published private(set) var listening = false
+    @Published private(set) var authorizing = false
+    private var permissionGeneration = 0
     @Published var handsFree = false {
         didSet {
             pauseMic()
             prompt = ""
-            if !handsFree { restorePlayback() }
+            permissionGeneration += 1
+            let token = permissionGeneration
+            authorizing = handsFree
+            if handsFree {
+                commands.authorize { [weak self] error in
+                    guard let self, token == self.permissionGeneration else { return }
+                    self.authorizing = false
+                    if let error {
+                        self.handsFree = false
+                        self.prompt = error
+                    }
+                }
+            } else { restorePlayback() }
         }
     }
     @Published var noisyRoom = false { didSet { pauseMic() } }
-    @Published var quiet = false { didSet { pendingLap = nil } }
+    @Published var quiet = false
     private var addressUntil = 0.0
     private var micAfter = 0.0
     private var pendingLap: (lap: Int32, expires: Double)?
@@ -114,7 +128,7 @@ final class Radio: ObservableObject {
         }
     }
     private func canListen(_ time: Double) -> Bool {
-        handsFree && timer != nil && UIApplication.shared.applicationState == .active &&
+        handsFree && !authorizing && timer != nil && UIApplication.shared.applicationState == .active &&
         race.race != 0 && race.paused == 0 && fresh(&race,1,time) != 0 && fresh(&race,2,time) != 0
     }
 
@@ -123,13 +137,16 @@ final class Radio: ObservableObject {
             if listening { pauseMic(); restorePlayback() }
             return
         }
+        if listening && !commands.isRunning {
+            pauseMic()
+            micAfter = time + 1
+        }
         if voice.isSpeaking { micAfter = time + 0.4; return }
         if noisyRoom && addressUntil > 0 && time >= addressUntil {
             pauseMic()
             prompt = ""
         }
         guard !listening, time >= max(micAfter,commands.retryAt), time >= alerts.holdUntil else { return }
-        listening = true
         commands.begin(requireEngineer: noisyRoom && time >= addressUntil) { [weak self] error, intent in
             guard let self else { return }
             self.listening = false
@@ -155,6 +172,7 @@ final class Radio: ObservableObject {
                 self.answer(topic.rawValue,urgent:true)
             }
         }
+        listening = commands.isRunning
     }
 
     private func updateLapCall(_ time: Double) {
@@ -166,7 +184,8 @@ final class Radio: ObservableObject {
         }
         guard !voice.isSpeaking, time >= alerts.holdUntil, radioClear(&race,time) != 0 else { return }
         self.pendingLap = nil
-        answer(2,urgent:false)
+        let kind = lapRadioKind(&race,time,quiet ? 1 : 0)
+        if kind > 0 { answer(kind,urgent:false) }
     }
     func stop() {
         if recording { save() }
@@ -277,7 +296,7 @@ final class Radio: ObservableObject {
         }
         if event == 3 { silence() }
         deliver(event,at:time)
-        if event == 2 && time >= alerts.holdUntil && !quiet {
+        if event == 2 {
             pendingLap = (race.lap,time + 5)
         }
         return true
@@ -298,15 +317,16 @@ final class Radio: ObservableObject {
         }
         diagnostics = "\(count) accepted  ·  \(invalid) incompatible"
         expireSignal(time)
-        updateMic(time)
         for (key,seen) in peerSeen where time-seen > 6 { releasePeer(key) }
         if last == 0 {
+            updateMic(time)
             status = demo ? "Demo complete" : state
             board = Board()
             return
         }
         deliver(0,at:time)
         updateLapCall(time)
+        updateMic(time)
         board = Board(race,time)
         status = demo ? "Demo" : (board.connected ? "Live" : "Waiting for lap data")
     }

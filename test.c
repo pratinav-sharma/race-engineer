@@ -12,8 +12,17 @@ int main(void){
     assert(send(1,753)==3);
     l[32]=6;l[33]=3;l[45]=2;l[14]=250;l[15]=1;
     assert(send(2,1285)==1&&s.gap==506);
+    assert(lapRadioKind(&s,t,1)==0 && lapRadioKind(&s,t,0)==LAP_CALL);
     l[33]++;
     assert(send(2,1285)==2&&windowOK(&s,t));
+    assert(lapRadioKind(&s,t,1)==REQUEST_PLAN);
+    assert(lapRadioKind(&s,t+3,1)==0);
+    Race wet=s; wet.rain=1;
+    assert(lapRadioKind(&wet,t,1)==0);
+    Race onPlan=s; onPlan.lap=5;
+    assert(lapRadioKind(&onPlan,t,1)==REQUEST_PLAN);
+    onPlan.caution=1;
+    assert(lapRadioKind(&onPlan,t,1)==0 && lapRadioKind(&onPlan,t,0)==0);
     assert(feed(&s,p,1285,t)==0&&send(2,1285)==1);
     l[0]=0x94;l[1]=0x56;l[2]=1;l[38]=10;
     assert(send(2,1285)==TIME_PENALTY&&s.lastMS==87700&&s.penalty==10);

@@ -63,6 +63,8 @@ final class Commands {
     private var generation = 0
     private var tapped = false
     private var revision = 0
+    private var lastPartial = 0.0
+    var isRunning: Bool { tapped && engine.isRunning }
     private var requireEngineer = false
     private var failures = 0
     private var started = 0.0
@@ -88,36 +90,34 @@ final class Commands {
         cancel()
         respond?(error,intent)
     }
-    func begin(requireEngineer: Bool, _ done: @escaping (String?,RadioIntent?) -> Void) {
-        self.requireEngineer = requireEngineer
-        cancel()
-        callback = done
-        let token = generation
-        guard let recognizer, recognizer.supportsOnDeviceRecognition else {
-            finish("English on-device recognition unavailable. Use the topic buttons.")
+    // Permission sheets can temporarily make the scene inactive. Resolve both
+    // before starting audio, independently of packet arrival and radio playback.
+    func authorize(_ done: @escaping (String?) -> Void) {
+        guard recognizer?.supportsOnDeviceRecognition == true else {
+            done("English on-device recognition unavailable. Use the topic buttons.")
             return
         }
-        if SFSpeechRecognizer.authorizationStatus() == .authorized &&
-           AVAudioSession.sharedInstance().recordPermission == .granted {
-            listen(token)
-            return
-        }
-        SFSpeechRecognizer.requestAuthorization { [weak self] permission in
+        SFSpeechRecognizer.requestAuthorization { permission in
             DispatchQueue.main.async {
-                guard let self, self.generation == token else { return }
-                guard permission == .authorized else { self.finish("Allow Speech Recognition in Settings."); return }
-                AVAudioSession.sharedInstance().requestRecordPermission { [weak self] allowed in
-                    DispatchQueue.main.async {
-                        guard let self, self.generation == token else { return }
-                        guard allowed else { self.finish("Allow microphone access in Settings."); return }
-                        self.listen(token)
-                    }
+                guard permission == .authorized else { done("Allow Speech Recognition in Settings."); return }
+                AVAudioSession.sharedInstance().requestRecordPermission { allowed in
+                    DispatchQueue.main.async { done(allowed ? nil : "Allow microphone access in Settings.") }
                 }
             }
         }
     }
-    private func listen(_ token: Int) {
-        guard let recognizer, recognizer.isAvailable else { finish("Speech unavailable. Tap a topic."); return }
+
+    func begin(requireEngineer: Bool, _ done: @escaping (String?,RadioIntent?) -> Void) {
+        cancel()
+        callback = done
+        self.requireEngineer = requireEngineer
+        let token = generation
+        guard let recognizer, recognizer.supportsOnDeviceRecognition, recognizer.isAvailable,
+              SFSpeechRecognizer.authorizationStatus() == .authorized,
+              AVAudioSession.sharedInstance().recordPermission == .granted else {
+            finish("On-device speech unavailable. Check permissions or use the topic buttons.")
+            return
+        }
         do {
             let session = AVAudioSession.sharedInstance()
             try session.setCategory(.playAndRecord, mode: .default, options: [.allowBluetoothA2DP, .defaultToSpeaker, .mixWithOthers])
@@ -139,6 +139,7 @@ final class Commands {
             engine.prepare()
             try engine.start()
             started = now
+            lastPartial = 0
             task = recognizer.recognitionTask(with: req) { [weak self] result, error in
                 DispatchQueue.main.async {
                     guard let self, self.generation == token else { return }
@@ -153,6 +154,7 @@ final class Commands {
                     }
                     guard let result else { return }
                     self.failures = 0
+                    self.lastPartial = self.now
                     self.revision += 1
                     let revision = self.revision
                     let phrase = result.bestTranscription.formattedString
@@ -163,12 +165,20 @@ final class Commands {
                     }
                 }
             }
-            // Bound each recognition session even in a silent room.
+            // Allow the debounce timer to finish a phrase at the rotation boundary.
             DispatchQueue.main.asyncAfter(deadline: .now()+50) { [weak self] in
                 guard let self, self.generation == token else { return }
-                self.finish()
+                self.rotate(token)
             }
         } catch { finish(error.localizedDescription) }
+    }
+    private func rotate(_ token: Int) {
+        guard generation == token else { return }
+        if now - lastPartial < 0.8 && now - started < 55 {
+            DispatchQueue.main.asyncAfter(deadline: .now()+0.8) { [weak self] in self?.rotate(token) }
+        } else {
+            finish()
+        }
     }
 }
 #endif

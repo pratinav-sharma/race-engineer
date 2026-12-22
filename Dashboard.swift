@@ -109,7 +109,8 @@ struct Dashboard: View {
             Toggle("Hands-free race radio",isOn:$radio.handsFree)
             if radio.handsFree {
                 Toggle("Require “Engineer” first",isOn:$radio.noisyRoom)
-                Text(radio.listening ? "Mic active · on this iPhone" : "Mic waiting for race data or radio silence")
+                Text(radio.authorizing ? "Checking speech and microphone permissions…" :
+                     radio.listening ? "Mic active · on this iPhone" : "Mic waiting for race data or radio silence")
                     .font(.caption).foregroundColor(lime)
             }
             Toggle("Important calls only",isOn:$radio.quiet)
