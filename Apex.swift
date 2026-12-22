@@ -80,6 +80,10 @@ final class Radio: ObservableObject {
     private var liveReport = Debrief()
     private var demoReport = Debrief()
     @Published private(set) var report = Debrief.loadLatest()
+    private var pitStrategy = PitStrategy()
+    private var awaitingLoss: PitReply?
+    @Published private(set) var pitAssessment: PitAssessment?
+    @Published private(set) var pitLoss = 0
     private var stint = Stint()
     @Published private(set) var tireForecast: TireForecast?
     private var gapHistory = GapHistory()
@@ -121,6 +125,7 @@ final class Radio: ObservableObject {
     }
 
     private func resetStrategy() {
+        awaitingLoss = nil
         cancelRequest()
         watch = TacticalWatch()
         lastAdvice = nil
@@ -188,6 +193,12 @@ final class Radio: ObservableObject {
             }
             guard let intent, self.canListen(self.now) else { return }
             switch intent {
+            case .pitLoss(let seconds, let explicit):
+                guard let state = self.situation(at:self.now) else { return }
+                let reply = self.awaitingLoss.flatMap { $0.accepts(state,at:self.now) ? $0.topic : nil }
+                guard explicit || reply != nil else { return }
+                self.configureLoss(seconds)
+                self.askStrategy(reply ?? .traffic)
             case .micOff:
                 self.cancelRequest()
                 self.handsFree = false
@@ -214,10 +225,18 @@ final class Radio: ObservableObject {
         listening = commands.isRunning
     }
 
+    func configureLoss(_ seconds: Int) {
+        guard (5...90).contains(seconds) || seconds == 0 else { return }
+        resetStrategy()
+        setPitLoss(&race,Int32(seconds*1000))
+        pitLoss = seconds
+    }
+
     private func situation(at time: Double) -> RaceSituation? {
         guard var snapshot = RaceSituation.read(race,at:time,goal:raceGoal) else { return nil }
         let trends = gapHistory.changes(at:time)
         snapshot.forecast = stint.forecast(race,at:time)
+        snapshot.pitAdvice = pitStrategy.assess(race,at:time,lapsLeft:snapshot.forecast?.lapsLeft)
         snapshot.frontTrend = trends.ahead
         snapshot.rearTrend = trends.behind
         return snapshot
@@ -243,6 +262,7 @@ final class Radio: ObservableObject {
             }
             return
         }
+        awaitingLoss = nil
         var pending = StrategyRequest(initial:snapshot,topic:topic,started:time)
         let rank = useAI && snapshot.choices(for:topic).count > 1 && Strategist.available
         pending.ready = !rank
@@ -260,6 +280,9 @@ final class Radio: ObservableObject {
     }
 
     private func report(_ result: Advice, for situation: RaceSituation, topic: StrategyTopic, usedAI: Bool) {
+        if result.call == PitAssessment.lossQuestion {
+            awaitingLoss = PitReply(asked:now,topic:topic,situation:situation)
+        }
         advice = result
         lastAdvice = (situation,now,topic)
         adviceSource = usedAI ? "On-device AI" : "Local rules"
@@ -268,12 +291,16 @@ final class Radio: ObservableObject {
 
     private func updateStrategy(_ time: Double) {
         guard let current = situation(at:time) else {
+            if pitAssessment != nil { pitAssessment = nil }
             if tireForecast != nil { tireForecast = nil }
             if request != nil || advice != nil { resetStrategy() }
             return
         }
+        if pitAssessment != current.pitAdvice { pitAssessment = current.pitAdvice }
+        if let reply = awaitingLoss, !reply.accepts(current,at:time) { awaitingLoss = nil }
         if tireForecast != current.forecast { tireForecast = current.forecast }
         if let (old,stamp,topic) = lastAdvice,
+            ([.stop,.undercut,.overcut,.traffic].contains(topic) && current.choices(for:topic).first?.call != advice?.call) ||
             ((topic == .tires || topic == .finish) && old.forecast != current.forecast) || time-stamp >= 15 || !old.compatible(with:current) ||
             (topic == .trendAhead && old.frontTrend != current.frontTrend) ||
             (topic == .trendBehind && old.rearTrend != current.rearTrend) ||
@@ -364,6 +391,9 @@ final class Radio: ObservableObject {
         stop()
         board = Board()
         race = Race()
+        pitStrategy = PitStrategy()
+        pitAssessment = nil
+        pitLoss = 0
         stint = Stint()
         tireForecast = nil
         gapHistory = GapHistory()
@@ -431,6 +461,9 @@ final class Radio: ObservableObject {
         source = nil
         liveReport.interrupt()
         race = Race()
+        pitStrategy = PitStrategy()
+        pitAssessment = nil
+        pitLoss = 0
         stint = Stint()
         tireForecast = nil
         gapHistory = GapHistory()
@@ -466,6 +499,8 @@ final class Radio: ObservableObject {
         let packet = Int(data[data.startIndex+6])
         updateReport(packet:packet,event:event,at:time)
         stint.observe(race,packet:packet,event:event,at:time)
+        pitStrategy.observe(race,packet:packet,event:event,at:time)
+        if Int(race.pitLossMS)/1000 != pitLoss { pitLoss = Int(race.pitLossMS)/1000 }
         if event == CANCEL_CALL || event == FULL_SC || event == VIRTUAL_SC || event == RED_FLAG {
             gapHistory = GapHistory()
         } else if packet == 2 {

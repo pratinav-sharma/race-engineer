@@ -132,6 +132,25 @@ struct Dashboard: View {
                 Text(advice.reason).font(.subheadline)
                 Text(radio.adviceSource).font(.caption).foregroundStyle(.secondary)
             }
+            if let pit = radio.pitAssessment {
+                DisclosureGroup(pit.summary) {
+                    VStack(alignment:.leading,spacing:8) {
+                        Text(pit.trafficReason).foregroundStyle(.secondary)
+                        Picker("Pit loss",selection:Binding(get:{ radio.pitLoss },set:{ radio.configureLoss($0) })) {
+                            Text("Unknown").tag(0)
+                            ForEach(5...90,id:\.self) { Text("\($0) seconds").tag($0) }
+                        }.pickerStyle(.menu)
+                        Text("Say “Pit loss twenty seconds” using your measured loss for this track.")
+                        HStack {
+                            Button("Undercut") { radio.askStrategy(.undercut) }
+                            Button("Overcut") { radio.askStrategy(.overcut) }
+                            Button("Rejoin") { radio.askStrategy(.traffic) }
+                        }.buttonStyle(.bordered)
+                        Text(pit.call).font(.subheadline.bold())
+                        Text(pit.reason).foregroundStyle(.secondary)
+                    }.padding(.top,6)
+                }.font(.subheadline)
+            }
             DisclosureGroup("Race goal · " + radio.raceGoal.rawValue) {
                 VStack(alignment:.leading,spacing:10) {
                     Picker("Race goal",selection:$radio.raceGoal) {

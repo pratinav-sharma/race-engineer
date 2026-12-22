@@ -5,7 +5,7 @@ enum RaceGoal: String, CaseIterable {
 }
 
 enum StrategyTopic: String {
-    case battle, energy, stop, tires, finish, wing, explain, trendAhead, trendBehind
+    case battle, energy, stop, traffic, undercut, overcut, tires, finish, wing, explain, trendAhead, trendBehind
 }
 
 struct Advice: Equatable {
@@ -28,6 +28,7 @@ struct RaceSituation {
     let driver, lap, position, total: Int
     let goal: RaceGoal
     var ahead, behind, charge, wing, wear, planned: Int?
+    var pitAdvice: PitAssessment?
     var forecast: TireForecast?
     var frontCar: Int32 = 0, rearCar: Int32 = 0
     var frontTrend: GapChange?, rearTrend: GapChange?
@@ -103,7 +104,18 @@ struct RaceSituation {
             }
             return [Advice(.monitor,"No reliable trend yet.","Need six seconds with the same active rival on this lap.")]
         }
-        if topic == .stop {
+        if [.stop,.traffic,.undercut,.overcut].contains(topic) {
+            if let p = pitAdvice {
+                switch topic {
+                case .traffic: return [Advice(.monitor,p.trafficCall,p.trafficReason)]
+                case .undercut: return [Advice(.plan,p.undercutCall,p.undercutReason)]
+                case .overcut: return [Advice(.plan,p.overcutCall,p.overcutReason)]
+                default: return [Advice(.plan,p.call,p.reason)]
+                }
+            }
+            if topic != .stop || rain || finalLap {
+                return [Advice(.hold,"No reliable pit comparison.","Need fresh dry racing data before the final lap.")]
+            }
             if let planned {
                 let when = planned == lap ? "this lap" : planned == lap+1 ? "next lap" : "lap \(planned)"
                 return [Advice(.plan,"Planned stop \(when).","Game plan only. Traffic and pit loss have not been simulated.")]

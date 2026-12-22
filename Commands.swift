@@ -20,6 +20,7 @@ enum Question: Int32, CaseIterable {
 }
 
 enum RadioIntent: Equatable {
+    case pitLoss(Int, explicit: Bool)
     case ask(Question), quiet, resume, micOff, wake
     case strategy(StrategyTopic, String), goal(RaceGoal)
 
@@ -33,6 +34,9 @@ enum RadioIntent: Equatable {
         let phrase = words.joined(separator: " ")
         if phrase == "stop listening" || phrase == "microphone off" { return .micOff }
         guard addressed || !requireEngineer else { return nil }
+        if let duration = PitDuration.seconds(input) {
+            return .pitLoss(duration.value,explicit:duration.explicit)
+        }
         switch phrase {
         case "": return addressed ? .wake : nil
         case "why", "why is that", "explain that", "why that call": return .strategy(.explain,phrase)
@@ -65,6 +69,13 @@ enum RadioIntent: Equatable {
              "how are the tires", "how are my tyres", "how are the tyres": return .ask(.tyres)
         case "battery", "battery level", "energy", "ers", "e r s", "how much battery do i have",
              "how s my battery", "what s my battery": return .ask(.battery)
+        case "undercut", "under cut", "can we undercut", "can we undercut him", "what about the undercut":
+            return .strategy(.undercut,phrase)
+        case "overcut", "over cut", "can we overcut", "can we overcut him", "what about the overcut":
+            return .strategy(.overcut,phrase)
+        case "pit exit", "traffic", "rejoin", "rejoin traffic", "where would we come out", "where do we come out",
+             "where would i come out", "where do we rejoin", "where will i rejoin":
+            return .strategy(.traffic,phrase)
         case "pit plan", "pit window", "planned stop", "when do we pit", "when are we boxing",
              "when are we pitting", "what s the pit plan": return .ask(.plan)
         case "last lap", "last lap time", "lap time", "best lap", "pace", "what was my last lap": return .ask(.pace)
@@ -74,15 +85,17 @@ enum RadioIntent: Equatable {
         }
         // Require a question and a race subject. Ignore commentary and long conversations.
         guard words.count <= 22, let first = words.first,
-              ["should","can","do","what","when","how","could","would","will","is","are"].contains(first),
+              ["where","should","can","do","what","when","how","could","would","will","is","are"].contains(first),
               words.contains(where: { ["i","we","my","our","the"].contains($0) }) else { return nil }
         let tokens = Set(words)
         if !tokens.isDisjoint(with:["tires","tyres","rubber","wear"]),
            !tokens.isDisjoint(with:["end","finish","make","last","distance"]) && !tokens.contains("long") {
             return .strategy(.finish,phrase)
         }
+        if tokens.contains("undercut") || phrase.contains("under cut") { return .strategy(.undercut,phrase) }
+        if tokens.contains("overcut") || phrase.contains("over cut") { return .strategy(.overcut,phrase) }
         let topics: [(StrategyTopic,Set<String>)] = [
-            (.wing,["wing","damage","repair"]), (.stop,["pit","pitting","box","boxing","stop"]),
+            (.traffic,["rejoin","traffic","exit"]), (.wing,["wing","damage","repair"]), (.stop,["pit","pitting","box","boxing","stop"]),
             (.tires,["tires","tyres","wear","rubber"]), (.energy,["battery","energy","ers","deploy","overtake"]),
             (.battle,["attack","push","defend","defense","defence","hold","pass","strategy","podium"])
         ]
