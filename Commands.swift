@@ -20,6 +20,7 @@ enum Question: Int32, CaseIterable {
 }
 
 enum RadioIntent: Equatable {
+    case follow(FollowUp)
     case pitLoss(Int, explicit: Bool)
     case ask(Question), quiet, resume, micOff, wake
     case strategy(StrategyTopic, String), goal(RaceGoal)
@@ -39,6 +40,18 @@ enum RadioIntent: Equatable {
         }
         switch phrase {
         case "": return addressed ? .wake : nil
+        case "say again", "say that again", "repeat that", "and now", "what about now", "check again":
+            return .follow(.again)
+        case "what about before that", "previous question", "go back one", "previous topic":
+            return .follow(.earlier)
+        case "and the other one", "what about the other one", "what about the other option", "and the alternative":
+            return .follow(.other)
+        case "what changed", "what has changed", "what s changed", "what changed since then":
+            return .follow(.changes)
+        case "what did we decide", "what was our decision", "what was the last call":
+            return .follow(.recap)
+        case "and behind", "what about behind": return .strategy(.trendBehind,phrase)
+        case "and ahead", "what about ahead": return .strategy(.trendAhead,phrase)
         case "why", "why is that", "explain that", "why that call": return .strategy(.explain,phrase)
         case "protect position", "let s settle", "protect the podium": return .goal(.protect)
         case "push for positions", "let s attack", "go for the win": return .goal(.attack)

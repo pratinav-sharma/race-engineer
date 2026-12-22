@@ -68,7 +68,7 @@ final class Radio: ObservableObject {
     @Published var noisyRoom = false { didSet { pauseMic() } }
     @Published var quiet = false
     @Published var raceGoal = RaceGoal.automatic {
-        didSet { resetStrategy() }
+        didSet { conversation = Conversation(); resetStrategy() }
     }
     @Published var tacticalCalls = true
     @Published var useAI = true {
@@ -81,6 +81,7 @@ final class Radio: ObservableObject {
     private var demoReport = Debrief()
     @Published private(set) var report = Debrief.loadLatest()
     private var pitStrategy = PitStrategy()
+    private var conversation = Conversation()
     private var awaitingLoss: PitReply?
     @Published private(set) var pitAssessment: PitAssessment?
     @Published private(set) var pitLoss = 0
@@ -160,6 +161,13 @@ final class Radio: ObservableObject {
         var buf = [CChar](repeating: 0, count: 256)
         let time = now
         if radioLine(&race,kind,time,&buf,256) > 0 {
+            if urgent, Question(rawValue:kind) != nil, let snapshot = situation(at:time) {
+                awaitingLoss = nil
+                conversation.remember(.reading(kind),state:snapshot,at:time)
+                lastAdvice = nil
+                advice = nil
+                adviceSource = ""
+            }
             say(String(cString: buf),urgent: urgent)
         }
     }
@@ -193,6 +201,13 @@ final class Radio: ObservableObject {
             }
             guard let intent, self.canListen(self.now) else { return }
             switch intent {
+            case .follow(let follow):
+                guard let current = self.situation(at:self.now), self.now >= self.alerts.holdUntil else { return }
+                switch self.conversation.reply(follow,current:current,at:self.now) {
+                case .refresh(.strategy(let topic)): self.askStrategy(topic)
+                case .refresh(.reading(let kind)): self.answer(kind,urgent:true)
+                case .say(let line): self.say(line,urgent:true)
+                }
             case .pitLoss(let seconds, let explicit):
                 guard let state = self.situation(at:self.now) else { return }
                 let reply = self.awaitingLoss.flatMap { $0.accepts(state,at:self.now) ? $0.topic : nil }
@@ -280,6 +295,7 @@ final class Radio: ObservableObject {
     }
 
     private func report(_ result: Advice, for situation: RaceSituation, topic: StrategyTopic, usedAI: Bool) {
+        conversation.remember(.strategy(topic),state:situation,move:result.move,at:now)
         if result.call == PitAssessment.lossQuestion {
             awaitingLoss = PitReply(asked:now,topic:topic,situation:situation)
         }
@@ -391,6 +407,7 @@ final class Radio: ObservableObject {
         stop()
         board = Board()
         race = Race()
+        conversation = Conversation()
         pitStrategy = PitStrategy()
         pitAssessment = nil
         pitLoss = 0
@@ -461,6 +478,7 @@ final class Radio: ObservableObject {
         source = nil
         liveReport.interrupt()
         race = Race()
+        conversation = Conversation()
         pitStrategy = PitStrategy()
         pitAssessment = nil
         pitLoss = 0
@@ -505,6 +523,9 @@ final class Radio: ObservableObject {
             gapHistory = GapHistory()
         } else if packet == 2 {
             gapHistory.record(race,at:time)
+        }
+        if event == CANCEL_CALL || event == FULL_SC || event == VIRTUAL_SC || event == RED_FLAG {
+            conversation = Conversation()
         }
         if event == 3 { silence(); resetStrategy() }
         if event >= 4 && event <= 10 { resetStrategy() }

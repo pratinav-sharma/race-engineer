@@ -13,6 +13,8 @@ xcrun swiftc -import-objc-header Race.h Debrief.swift DebriefTests.swift Derived
 DerivedData/DebriefTests
 xcrun swiftc -import-objc-header Race.h Stint.swift StintTests.swift DerivedData/StrategyRace.o -o DerivedData/StintTests
 DerivedData/StintTests
+xcrun swiftc -import-objc-header Race.h Stint.swift PitStrategy.swift Conversation.swift Strategy.swift ConversationTests.swift DerivedData/StrategyRace.o -o DerivedData/ConversationTests
+DerivedData/ConversationTests
 xcrun swiftc -import-objc-header Race.h Stint.swift PitStrategy.swift Conversation.swift Strategy.swift Strategist.swift StrategyTests.swift DerivedData/StrategyRace.o -o DerivedData/StrategyTests
 DerivedData/StrategyTests
 xcrun swiftc -import-objc-header Race.h Stint.swift PitStrategy.swift Conversation.swift Strategy.swift Commands.swift CommandTests.swift DerivedData/StrategyRace.o -o DerivedData/CommandTests

@@ -162,6 +162,8 @@ struct Dashboard: View {
                          ? "AI can compare two viable tactics when you ask. Instant calls use local rules."
                          : "Using local rules. On-device AI needs an available Apple Intelligence model.")
                         .font(.caption).foregroundStyle(.secondary)
+                    Text("Follow up with “What changed?”, “What about now?”, “Previous question” or “What did we decide?”")
+                        .font(.caption)
                     Text("Ask “Tire life” or “Can we make it to the end?”")
                         .font(.caption)
                     Text("Try “Am I catching him?” or “Is the car behind closing?”")

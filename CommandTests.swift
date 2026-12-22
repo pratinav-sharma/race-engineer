@@ -10,6 +10,9 @@
             ("Can I make it on these tires?", .strategy(.finish,"can i make it on these tires")),
             ("Tire life", .strategy(.tires,"tire life")),
             ("Will my tyres reach the finish?", .strategy(.finish,"will my tyres reach the finish")),
+            ("What about now?", .follow(.again)), ("What did we decide?", .follow(.recap)),
+            ("And the other one?", .follow(.other)), ("Previous question", .follow(.earlier)),
+            ("What’s changed?", .follow(.changes)),
             ("Undercut", .strategy(.undercut,"undercut")),
             ("Can we try the over cut?", .strategy(.overcut,"can we try the over cut")),
             ("Where would we rejoin?", .strategy(.traffic,"where would we rejoin")),
@@ -30,7 +33,7 @@
         for phrase in ["", "stop", "time", "the driver behind is approaching", "box box", "he should push", "the battery is low", "should I order dinner", "he is catching us", "am I catching the bus"] {
             precondition(RadioIntent.parse(phrase,requireEngineer:false) == nil)
         }
-        for invalid in ["-20","two cars","90.5 seconds","zero","twelve to twenty","21 or 22","4","91","a hundred","twenty more","sixty sixty"] {
+        for invalid in [".22","-20","two cars","90.5 seconds","zero","twelve to twenty","21 or 22","4","91","a hundred","twenty more","sixty sixty"] {
             precondition(PitDuration.seconds(invalid) == nil,invalid)
         }
         precondition(RadioIntent.parse("stop listening",requireEngineer:true) == .micOff)
