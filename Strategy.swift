@@ -248,6 +248,24 @@ enum GapChange: Equatable {
         }
     }
 
+    var short: String {
+        switch self {
+        case .closing(let n): return "Closing \(n/10).\(n%10)"
+        case .opening(let n): return "Opening \(n/10).\(n%10)"
+        case .steady: return "Steady"
+        case .variable: return "Fluctuating"
+        }
+    }
+
+    // Closing on the car ahead or pulling away from the one behind.
+    func helps(ahead: Bool) -> Bool {
+        switch self {
+        case .closing: return ahead
+        case .opening: return !ahead
+        default: return false
+        }
+    }
+
     func sameDirection(as other: GapChange?) -> Bool {
         switch (self,other) {
         case (.closing,.closing), (.opening,.opening), (.steady,.steady), (.variable,.variable): return true

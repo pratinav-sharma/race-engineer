@@ -26,6 +26,10 @@ final class Radio: ObservableObject {
     @Published var status = "Starting"
     @Published var ip = ""
     @Published var board = Board()
+    @Published private(set) var call = RaceCall.waiting
+    private var callTracker = CallTracker()
+    // Packets are arriving, but none of them can be decoded.
+    var wrongFormat: Bool { invalid > 0 && last == 0 }
     @Published var muted = false { didSet { if muted { silence() } } }
     @Published var recording = false
     @Published var note = ""
@@ -433,6 +437,8 @@ final class Radio: ObservableObject {
     func start(simulated: Bool = false, strategy: Bool = false) {
         stop()
         board = Board()
+        callTracker = CallTracker()
+        call = .waiting
         race = Race()
         conversation = Conversation()
         pitStrategy = PitStrategy()
@@ -613,6 +619,7 @@ final class Radio: ObservableObject {
             updateMic(time)
             status = demo ? "Demo complete" : state
             board = Board()
+            updateCall(time)
             return
         }
         deliver(0,at:time)
@@ -620,7 +627,14 @@ final class Radio: ObservableObject {
         updateStrategy(time)
         updateMic(time)
         board = Board(race,time,trends:gapHistory.changes(at:time))
+        updateCall(time)
         status = demo ? "Demo" : (board.connected ? "Live" : "Waiting for lap data")
+    }
+    // What the race screen shows. Speech keeps its own timing and cooldowns.
+    private func updateCall(_ time: Double) {
+        let next = callTracker.observe(board,situation:situation(at:time),advice:advice,pit:pitAssessment,
+                                       forecast:tireForecast,tactics:tacticalCalls,demo:demo,at:time)
+        if call != next { call = next }
     }
     func toggle() {
         if recording { save(); return }
@@ -668,7 +682,6 @@ final class Radio: ObservableObject {
     var body: some Scene {
         WindowGroup {
             Dashboard(radio: radio)
-                .preferredColorScheme(.dark)
                 .onAppear {
                     guard radio.timer == nil else { return }
                     let rehearsal = ProcessInfo.processInfo.arguments.contains("--strategy-demo")

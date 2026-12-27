@@ -1,0 +1,77 @@
+import SwiftUI
+
+struct ConnectView: View {
+    @ObservedObject var radio: Radio
+    @ObservedObject var account: AccountStore
+    let setUp: () -> Void
+    let close: () -> Void
+    private var b: Board { radio.board }
+
+    var body: some View {
+        Page {
+            HStack {
+                Text("APEX RADIO").font(.display(28,.black)).accessibilityLabel("Apex Radio")
+                Spacer()
+                Button("Close",action:close).buttonStyle(LinkButton(line:false))
+            }
+            if radio.demo {
+                title("Demo running")
+                if radio.strategyDemo {
+                    Text("Six simulated laps. On lap four, ask “Undercut”, reply “20 seconds”, then ask “And the other one?”")
+                        .foregroundColor(Palette.muted)
+                }
+                Button("Exit demo and connect game") { radio.start() }.buttonStyle(PrimaryButton())
+            } else {
+                title(b.connected ? "Game connected" : "Point the game at this phone")
+            }
+            AddressCard(address:radio.ip)
+            Panel {
+                SectionLabel("In F1 25, open Telemetry Settings")
+                SettingRow(name:"UDP Telemetry",value:"On")
+                SettingRow(name:"UDP Broadcast Mode",value:"Off")
+                SettingRow(name:"UDP Send Rate",value:"20 Hz")
+                SettingRow(name:"UDP Format",value:b.season > 0 && !radio.demo ? "\(b.season)" : "2025 or 2026",last:true)
+            }
+            HStack(alignment:.top,spacing:12) {
+                Image(systemName:b.connected ? "checkmark.circle.fill" : radio.wrongFormat ? "exclamationmark.triangle" : "circle")
+                    .font(.system(size:18,weight:.bold))
+                    .foregroundColor(b.connected ? Palette.green : radio.wrongFormat ? Palette.amber : Palette.white)
+                    .accessibilityHidden(true)
+                VStack(alignment:.leading,spacing:2) {
+                    Text(radio.status).font(.text(16,.bold))
+                    Text(help).font(.text(14)).foregroundColor(Palette.muted)
+                }
+            }.accessibilityElement(children:.combine)
+            if !radio.demo {
+                Button("Run strategy demo, 58s") { radio.start(simulated:true,strategy:true) }.buttonStyle(PrimaryButton())
+            }
+            HStack(spacing:8) {
+                Button("36s demo") { radio.start(simulated:true) }
+                Button("Restart") { radio.start() }
+                Button(radio.recording ? "Save" : "Record") { radio.toggle() }.disabled(radio.demo)
+            }.buttonStyle(QuietButton(fill:true))
+            Button("Set up a device",action:setUp).buttonStyle(QuietButton(wide:true))
+            if account.signedIn {
+                HStack {
+                    Text(account.session?.email ?? "Signed in").font(.text(14)).foregroundColor(Palette.muted).lineLimit(1)
+                    Spacer()
+                    Button("Sign out") { account.signOut(); setUp() }.buttonStyle(LinkButton())
+                }
+            }
+            if !radio.note.isEmpty { Text(radio.note).font(.text(14)) }
+            Text("Apex \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""), \(radio.diagnostics)")
+                .font(.text(13)).foregroundColor(Palette.muted)
+        }
+    }
+
+    private var help: String {
+        if radio.demo { return "Simulated values. Exit the demo to receive the game." }
+        if b.connected { return "Receiving live telemetry." }
+        if radio.wrongFormat { return "Data is arriving in a format Apex can’t read. Set UDP Format to 2025 or 2026." }
+        return "Start driving. The phone and the game must share a network."
+    }
+
+    private func title(_ text: String) -> some View {
+        HeadlineText(text:text,largest:46).frame(height:84)
+    }
+}

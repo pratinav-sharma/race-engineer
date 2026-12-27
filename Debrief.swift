@@ -187,57 +187,6 @@ struct Debrief: Codable, Equatable {
     }
 }
 
-#if os(iOS)
-import SwiftUI
-
-struct DebriefView: View {
-    let report: Debrief
-
-    private func gain(_ value: Int) -> String {
-        if value == 0 { return "Held" }
-        return value > 0 ? "+\(value)" : "−\(-value)"
-    }
-
-    private func comparison(_ lap: Debrief.Lap) -> String {
-        guard let ms = report.delta(for:lap), let best = report.best(for:lap) else { return "" }
-        let benchmark = ms == 0 ? "Group best" : String(format:"+%.3fs vs L%d",Double(ms)/1000,best.number)
-        guard let prior = report.previousDelta(for:lap) else { return benchmark }
-        return benchmark + String(format:" · %+.3fs vs previous",Double(prior)/1000)
-    }
-
-    var body: some View {
-        VStack(alignment:.leading,spacing:10) {
-            Text(report.title).font(.headline)
-            if let first = report.laps.first, let last = report.laps.last {
-                Text("Observed P\(first.start) → P\(last.end)  ·  \(report.laps.count) laps")
-                    .font(.subheadline.monospacedDigit())
-                ForEach(report.highlights,id: \.self) { Text($0).font(.subheadline) }
-                Text("Time gaps use the best clean lap on the same tire compound in matching wet or dry conditions. Missing laps are omitted.")
-                    .font(.caption).foregroundStyle(.secondary)
-            } else {
-                Text("No complete lap recorded.").font(.caption)
-            }
-            ForEach(report.laps.reversed()) { lap in
-                Divider()
-                VStack(alignment:.leading,spacing:4) {
-                    HStack {
-                        Text("L\(lap.number)").bold()
-                        Text("P\(lap.start) → P\(lap.end)")
-                        Text(gain(lap.gain)).foregroundStyle(lap.gain > 0 ? Color.green : lap.gain < 0 ? .orange : .secondary)
-                        Spacer()
-                        Text(lap.milliseconds.map { Board.clock(UInt32(clamping:$0)) } ?? "—")
-                    }.font(.subheadline.monospacedDigit())
-                    let details = [comparison(lap),lap.notes].filter { !$0.isEmpty }
-                    if !details.isEmpty {
-                        Text(details.joined(separator:" · ")).font(.caption).foregroundStyle(.secondary)
-                    }
-                }
-            }
-        }.padding(.vertical,8)
-    }
-}
-#endif
-
 // One small local summary. Raw packets and speech stay out of the archive.
 extension Debrief {
     private static let archiveKey = "Apex.lastDebrief.v1"
