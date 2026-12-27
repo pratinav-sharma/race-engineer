@@ -1,6 +1,8 @@
 # Player accounts
 
-Accounts use [Supabase](https://supabase.com/docs/guides/auth) with Sign in with Apple and a 6-digit email code. Each way to sign in has a switch in Info.plist, `ApexAccountEmail` and `ApexAccountApple`. Both are off. Turn one on after finishing its section below. With both off the app shows no sign-in buttons and works without an account.
+Accounts use [Supabase](https://supabase.com/docs/guides/auth) with Sign in with Apple and a 6-digit email code. Each way to sign in has a switch in Info.plist, `ApexAccountEmail` and `ApexAccountApple`. Both are off. Turn one on after finishing its section below. With both off, a release build shows no sign-in buttons and works without an account.
+
+**Test builds** (Run in Xcode) use a stand-in while both are off: enter any email and the code **123456**. Saving, restoring, signing out and deleting all work, but only on that iPhone. The stand-in is in TestAccounts.swift and is left out of release builds. Turning on `ApexAccountEmail` replaces it, with no other change.
 
 An account keeps the player's settings and race debriefs. A new phone gets the settings and the latest debrief back. Older debriefs are stored but the app has no list of them yet. **Delete account** on the connection page erases everything in the account.
 

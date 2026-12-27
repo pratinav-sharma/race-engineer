@@ -46,7 +46,7 @@ import SwiftUI
         let report = radio.savedReport
         let released = defaults.string(forKey:"debrief.released")
         if report.hasData, let session = report.session, String(session) != released {
-            let stamp = "\(session) \(report.laps.count) \(report.finished)"
+            let stamp = "\(account.session?.email ?? "") \(session) \(report.laps.count) \(report.finished)"
             guard defaults.string(forKey:"debrief.sent") != stamp else { return }
             _ = try await account.authorized { .saveDebrief(token:$0,report) }
             defaults.set(stamp,forKey:"debrief.sent")

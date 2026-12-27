@@ -13,13 +13,24 @@ import SwiftUI
     let config: AccountConfig?
     private var nonce = ""
     private var signOuts = 0
-    private static let slot: [String:Any] = [kSecClass as String:kSecClassGenericPassword,
-                                             kSecAttrService as String:"dev.pratinav.ApexRadio.account",
-                                             kSecAttrAccount as String:"session"]
+    // Set only while a test build stands in for the real service.
+    let testCode: String?
+    // A test sign-in never carries over to the real service.
+    private var slot: [String:Any] {
+        [kSecClass as String:kSecClassGenericPassword,
+         kSecAttrService as String:"dev.pratinav.ApexRadio.account",
+         kSecAttrAccount as String:testCode == nil ? "session" : "session.test"]
+    }
 
     init(config: AccountConfig? = .current) {
+        #if DEBUG
+        self.config = config ?? TestAccounts.config
+        testCode = config == nil ? TestAccounts.code : nil
+        #else
         self.config = config
-        if config != nil { session = Self.load() }
+        testCode = nil
+        #endif
+        if self.config != nil { session = load() }
     }
 
     var available: Bool { config != nil }
@@ -94,7 +105,7 @@ import SwiftUI
     func signOut() {
         signOuts += 1
         session = nil
-        SecItemDelete(Self.slot as CFDictionary)
+        SecItemDelete(slot as CFDictionary)
     }
 
     private func attempt(_ work: () async throws -> Void) async -> Bool {
@@ -108,6 +119,13 @@ import SwiftUI
 
     private func send(_ call: AccountAPI.Call) async throws -> Data {
         guard let config else { throw AccountError.server }
+        #if DEBUG
+        if testCode != nil {
+            // About as long as the real service takes.
+            try? await Task.sleep(nanoseconds:500_000_000)
+            return try TestAccounts().answer(call)
+        }
+        #endif
         let data: Data, response: URLResponse
         do { (data,response) = try await URLSession.shared.data(for:AccountAPI(config:config).request(call)) }
         catch { throw AccountError.offline }
@@ -120,14 +138,14 @@ import SwiftUI
         if next.email == nil { next.email = session?.email }
         session = next
         guard let saved = try? JSONEncoder().encode(next) else { return }
-        SecItemDelete(Self.slot as CFDictionary)
-        var item = Self.slot
+        SecItemDelete(slot as CFDictionary)
+        var item = slot
         item[kSecValueData as String] = saved
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlock
         SecItemAdd(item as CFDictionary,nil)
     }
 
-    private static func load() -> AccountSession? {
+    private func load() -> AccountSession? {
         var query = slot
         query[kSecReturnData as String] = true
         var found: CFTypeRef?

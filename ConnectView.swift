@@ -56,7 +56,7 @@ struct ConnectView: View {
             Button("Set up a device",action:setUp).buttonStyle(QuietButton(wide:true))
             if account.signedIn {
                 HStack {
-                    Text(account.session?.email ?? "Signed in").font(.text(14)).foregroundColor(Palette.muted).lineLimit(1)
+                    Text((account.testCode == nil ? "" : "Test account: ")+(account.session?.email ?? "Signed in")).font(.text(14)).foregroundColor(Palette.muted).lineLimit(1)
                     Spacer()
                     Button("Sign out") { leave(); setUp() }.buttonStyle(LinkButton())
                 }

@@ -128,7 +128,8 @@ struct OnboardingView: View {
     private var emailPage: some View {
         SetupPage(back:{ go(.welcome) }) {
             headline("What’s your email?")
-            note("We’ll send a 6-digit code. There’s no password to remember.")
+            note(account.testCode == nil ? "We’ll send a 6-digit code. There’s no password to remember."
+                                         : "Test build: no email is sent, so any address works.")
             TextField("you@example.com",text:$email)
                 .keyboardType(.emailAddress).textContentType(.emailAddress)
                 .textInputAutocapitalization(.never).autocorrectionDisabled()
@@ -152,7 +153,7 @@ struct OnboardingView: View {
     private var codePage: some View {
         SetupPage(back:{ go(.email) }) {
             headline("Enter your code")
-            note("Sent to \(email).")
+            note(account.testCode.map { "Test build: enter \($0)." } ?? "Sent to \(email).")
             ZStack {
                 // One real field keeps paste and code suggestions working.
                 TextField("",text:$code).keyboardType(.numberPad).textContentType(.oneTimeCode).focused($typing)

@@ -179,6 +179,22 @@ import FoundationNetworking
         precondition(api.request(.loadDebrief(token:"t")).url?.query == "select=report&order=saved_at.desc&limit=1")
         precondition(api.request(.delete(token:"t")).url?.path == "/rest/v1/rpc/delete_account")
 
+        // The stand-in answers like the real service, one player at a time.
+        let fake = TestAccounts(defaults:UserDefaults(suiteName:"apex.tests")!)
+        _ = try? fake.answer(.delete(token:"A@b.co"))
+        precondition((try? fake.answer(.verify(email:"A@b.co",code:"000000"))) == nil)
+        let player = try AccountAPI.session(fake.answer(.verify(email:"A@b.co",code:TestAccounts.code)),now:now)
+        precondition(player.email == "A@b.co")
+        _ = try fake.answer(.saveSettings(token:player.access,saved))
+        _ = try fake.answer(.saveDebrief(token:player.access,report))
+        let mine = try AccountAPI.settings(fake.answer(.loadSettings(token:player.access)))
+        let race = try AccountAPI.debrief(fake.answer(.loadDebrief(token:player.access)))
+        let other = try AccountAPI.settings(fake.answer(.loadSettings(token:"c@d.co")))
+        precondition(mine == saved && race == report && other == nil)
+        _ = try fake.answer(.delete(token:player.access))
+        let gone = try AccountAPI.debrief(fake.answer(.loadDebrief(token:player.access)))
+        precondition(gone == nil)
+
         // Only a real change counts, and signing out lets the next account's choices win.
         let shelf = SettingsShelf(defaults:UserDefaults(suiteName:"apex.tests")!)
         shelf.keep(.init())

@@ -14,7 +14,7 @@ The first launch asks which device you play on and shows the exact settings to e
 - **Debrief** has the position chart and lap list.
 - Tap the connection label at the top of Race for the address, demos, **Restart**, **Record** and **Set up a device**.
 
-Player accounts are built but switched off. See [ACCOUNTS.md](ACCOUNTS.md).
+Player accounts are built but not live yet. When you run from Xcode, sign in with any email and the code 123456 to try them. See [ACCOUNTS.md](ACCOUNTS.md).
 
 ## Try the new features in 58 seconds
 
