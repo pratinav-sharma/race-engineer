@@ -141,8 +141,10 @@ import FoundationNetworking
     }
 
     static func account() throws {
-        precondition(AccountConfig(url:"",key:"") == nil && AccountConfig(url:"http://a.example",key:"k") == nil)
-        let api = AccountAPI(config:AccountConfig(url:"https://a.example",key:"public")!)
+        precondition(AccountConfig(url:"",key:"",email:true) == nil && AccountConfig(url:"http://a.example",key:"k",email:true) == nil)
+        // No way to sign in means no accounts.
+        precondition(AccountConfig(url:"https://a.example",key:"k") == nil)
+        let api = AccountAPI(config:AccountConfig(url:"https://a.example",key:"public",email:true)!)
         func body(_ r: URLRequest) -> [String:Any] {
             (try? JSONSerialization.jsonObject(with:r.httpBody ?? Data())) as? [String:Any] ?? [:]
         }

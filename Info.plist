@@ -3,9 +3,13 @@
 <plist version="1.0">
 <dict>
 	<key>ApexAccountURL</key>
-	<string></string>
+	<string>https://dsiuqpyxtbhqeipckzfz.supabase.co</string>
 	<key>ApexAccountKey</key>
-	<string></string>
+	<string>sb_publishable_3EsvimIjFPe6nNYeFSH_aQ_9yl35EBM</string>
+	<key>ApexAccountEmail</key>
+	<false/>
+	<key>ApexAccountApple</key>
+	<false/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>

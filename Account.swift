@@ -3,19 +3,25 @@ import Foundation
 import FoundationNetworking
 #endif
 
-// The project address and public key come from Info.plist. Without them, accounts
-// stay off and the app never shows a sign-in button that can't work.
+// The project address and public key come from Info.plist, with a switch for each way
+// to sign in. The app never shows a sign-in button that can't work.
 struct AccountConfig: Equatable {
     let url: URL
     let key: String
+    let email: Bool
+    let apple: Bool
 
-    init?(url: String?, key: String?) {
-        guard let url, let key, !key.isEmpty, let parsed = URL(string:url), parsed.scheme == "https", parsed.host != nil else { return nil }
+    init?(url: String?, key: String?, email: Bool = false, apple: Bool = false) {
+        guard email || apple, let url, let key, !key.isEmpty, let parsed = URL(string:url), parsed.scheme == "https", parsed.host != nil else { return nil }
         self.url = parsed
         self.key = key
+        self.email = email
+        self.apple = apple
     }
     static let current = AccountConfig(url:Bundle.main.object(forInfoDictionaryKey:"ApexAccountURL") as? String,
-                                       key:Bundle.main.object(forInfoDictionaryKey:"ApexAccountKey") as? String)
+                                       key:Bundle.main.object(forInfoDictionaryKey:"ApexAccountKey") as? String,
+                                       email:Bundle.main.object(forInfoDictionaryKey:"ApexAccountEmail") as? Bool ?? false,
+                                       apple:Bundle.main.object(forInfoDictionaryKey:"ApexAccountApple") as? Bool ?? false)
 }
 
 struct AccountSession: Codable, Equatable {

@@ -99,11 +99,15 @@ struct OnboardingView: View {
             .background(FieldBackground(kind:.box).ignoresSafeArea(edges:.top))
             VStack(spacing:12) {
                 if account.available {
-                    SignInWithAppleButton(.continue) { account.prepare($0) } onCompletion: { result in
-                        Task { if await account.finish(result) { signedIn() } }
+                    if account.config?.apple == true {
+                        SignInWithAppleButton(.continue) { account.prepare($0) } onCompletion: { result in
+                            Task { if await account.finish(result) { signedIn() } }
+                        }
+                        .signInWithAppleButtonStyle(.white).frame(height:54).disabled(account.busy)
                     }
-                    .signInWithAppleButtonStyle(.white).frame(height:54).disabled(account.busy)
-                    Button("Continue with email") { go(.email) }.buttonStyle(QuietButton(wide:true))
+                    if account.config?.email == true {
+                        Button("Continue with email") { go(.email) }.buttonStyle(QuietButton(wide:true))
+                    }
                     problem
                 } else {
                     Button("Get started") { welcomed = true; go(.device) }.buttonStyle(PrimaryButton())
