@@ -5,12 +5,12 @@ enum RaceGoal: String, CaseIterable {
 }
 
 enum StrategyTopic: String {
-    case battle, energy, stop, traffic, undercut, overcut, tires, finish, wing, explain, trendAhead, trendBehind
+    case battle, energy, stop, traffic, undercut, overcut, tires, finish, wing, explain, trendAhead, trendBehind, safetyCar
 }
 
 struct Advice: Equatable {
     enum Move: String {
-        case attack, defend, recharge, protect, hold, plan, monitor, clarify
+        case attack, defend, recharge, protect, hold, plan, monitor, clarify, box, stayOut
     }
     let move: Move
     let call: String
@@ -30,6 +30,7 @@ struct RaceSituation {
     var ahead, behind, charge, wing, wear, planned: Int?
     var pitAdvice: PitAssessment?
     var forecast: TireForecast?
+    var safetyCar: Advice? // The live call under caution, or the prepared one while green.
     var frontCar: Int32 = 0, rearCar: Int32 = 0
     var frontTrend: GapChange?, rearTrend: GapChange?
     var caution = false, rain = false, inPit = false
@@ -92,9 +93,15 @@ struct RaceSituation {
     // First candidate is always the deterministic fallback. The model cannot
     // create new instructions, thresholds, predictions or telemetry values.
     func choices(for topic: StrategyTopic) -> [Advice] {
+        if caution && !inPit, let safetyCar, [.battle,.stop,.safetyCar].contains(topic) {
+            return [safetyCar]
+        }
         if caution || inPit {
             return [Advice(.hold, inPit ? "In the pits. Reassess on exit." : "Wait for green.",
                            "Race strategy is paused until normal racing resumes.")]
+        }
+        if topic == .safetyCar {
+            return [safetyCar ?? Advice(.hold,"No safety car plan yet.","Needs fresh dry race data.")]
         }
         if topic == .trendAhead || topic == .trendBehind {
             let front = topic == .trendAhead

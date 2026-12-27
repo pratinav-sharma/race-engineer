@@ -7,8 +7,8 @@
 // Never cast unaligned bytes. Every field read here has the same offset within a
 // car record in both formats. Only grid size, packet size and two strides differ.
 typedef struct { int cars, telemetry, status, sizes[PACKETS]; } Layout;
-static const Layout season25={22,60,55,{[1]=753,[2]=1285,[3]=45,[6]=1352,[7]=1239,[10]=1041,[11]=1460}};
-static const Layout season26={24,59,59,{[1]=926,[2]=1399,[3]=45,[6]=1448,[7]=1445,[10]=1133,[11]=1460,[16]=269}};
+static const Layout season25={22,60,55,{[1]=753,[2]=1285,[3]=45,[6]=1352,[7]=1239,[10]=1041,[11]=1460,[12]=231}};
+static const Layout season26={24,59,59,{[1]=926,[2]=1399,[3]=45,[6]=1448,[7]=1445,[10]=1133,[11]=1460,[12]=231,[16]=269}};
 static const Layout *layout(int format){
     return format==2025?&season25:format==2026?&season26:NULL;
 }
@@ -19,6 +19,10 @@ static float real32(const uint8_t *p){
     float x;
     memcpy(&x,&bits,sizeof x);
     return x;
+}
+Car carAt(const Race *r,int slot){return slot>=0&&slot<MAX_CARS?r->field[slot]:(Car){0};}
+TyreSet tyreSetAt(const Race *r,int index){
+    return index>=0&&index<TYRE_SETS?r->sets[index]:(TyreSet){0};
 }
 int modernF1(const Race *r){return r->formula==0||r->formula==13;} // 13 is F1 26.
 int fresh(const Race *r,int id,double now){
@@ -48,6 +52,7 @@ static void updatePlan(Race *r){
 }
 static int session(Race *r,const uint8_t *p,double now){
     int previous=r->caution, suppress=r->paused||r->rain||r->caution;
+    r->trackLength=u16(p+33); r->trackId=(int8_t)p[36];
     r->total=p[32]; r->race=p[35]>=15&&p[35]<=17; r->formula=p[37];
     r->paused=p[43]||p[44]; r->rain=p[29]>=3; r->caution=p[153];
     r->ideal=p[682]; r->latest=p[683]; r->rejoin=p[684];
@@ -87,6 +92,7 @@ static int laps(Race *r,const uint8_t *p,int index,double now){
     const uint8_t *a=p+29+57*index;
     int prev=r->lap, penalty=r->penalty, pit=r->pit, active=r->active;
     r->lap=a[33];r->pos=a[32];r->pit=a[34];r->active=a[45]==2;
+    r->lapDistance=real32(a+20);
     r->resultStatus=a[45]; r->invalidLap=a[37]!=0;
     r->rivalCar=r->rivalLap=r->rivalLastMS=r->rivalStops=r->rivalInvalid=0;
     memset(r->intervals,0,sizeof r->intervals);
@@ -98,6 +104,11 @@ static int laps(Race *r,const uint8_t *p,int index,double now){
     int fronts=0, rears=0;
     for(int j=0;j<cars;j++){
         const uint8_t *other=p+29+57*j;
+        Car *car=&r->field[j];
+        unsigned last=u32(other);
+        car->position=other[32]; car->lap=other[33]; car->pit=other[34]; car->stops=other[35];
+        car->active=other[45]==2; car->gap=gapMS(other); car->distance=real32(other+24);
+        car->lastMS=last>0&&last<3600000?(int)last:0;
         if(other[45]!=2||r->pos<1||r->pos>cars)continue;
         // Only compare active rivals on the same lap and outside pit lane.
         // Keep raw gap readouts separate from this stricter trend check.
@@ -175,7 +186,7 @@ int feed(Race *r,const uint8_t *p,int n,double now){
     int id=p[6],i=p[27];
     if(id>=PACKETS||!l->sizes[id])return 0;
     if(n!=l->sizes[id]||p[5]!=1||i>=l->cars)return -1;
-    if(id==11&&p[29]!=i)return 0;
+    if((id==11||id==12)&&p[29]!=i)return 0;
     if(id==3&&memcmp(p+29,"SCAR",4)&&memcmp(p+29,"FLBK",4)&&
        memcmp(p+29,"LGOT",4)&&memcmp(p+29,"RDFL",4))return 0;
     uint64_t uid=u32(p+7)|((uint64_t)u32(p+11)<<32);
@@ -209,6 +220,10 @@ int feed(Race *r,const uint8_t *p,int n,double now){
         break;
     }
     case 7:
+        for(int j=0;j<l->cars;j++){
+            next.field[j].compound=a[l->status*j+26];
+            next.field[j].age=a[l->status*j+27];
+        }
         a+=l->status*i;
         next.fuel=real32(a+13); next.allowed=a[22]==1;
         next.compound=a[26]; next.age=a[27];
@@ -242,6 +257,12 @@ int feed(Race *r,const uint8_t *p,int n,double now){
         }
         break;
     }
+    case 12:
+        for(int j=0;j<TYRE_SETS;j++){
+            const uint8_t *set=p+30+10*j;
+            next.sets[j]=(TyreSet){.compound=set[1],.available=set[3]==1,.fitted=set[9]==1,.life=set[5]};
+        }
+        break;
     case 16:
         a+=10*i;
         next.aeroStraight=a[0]==1; next.aeroAllowed=a[1]==1;
@@ -344,7 +365,7 @@ int demoPacket(int t,int id,uint8_t *p,int cap){
     put32(p+23,(unsigned)t);
     uint8_t *a=p+29;
     switch(id){
-    case 1:p[32]=15;p[35]=15;p[153]=t>=90&&t<160;p[682]=5;p[683]=6;p[684]=12;break;
+    case 1:p[32]=15;p[33]=0x88;p[34]=0x13;p[35]=15;p[153]=t>=90&&t<160;p[682]=5;p[683]=6;p[684]=12;break;
     case 2:
         a[32]=6;a[33]=(uint8_t)(3+t/180);a[45]=2;
         put32(a,t<180?87921:87700);
@@ -361,6 +382,15 @@ int demoPacket(int t,int id,uint8_t *p,int cap){
     case 10:for(int j=0;j<4;j++)putFloat(a+j*4,30-j*3+t/100.f);
         if(t>=240)a[28]=18;
         break;
+    case 12:{
+        // A fitted medium, then a fresh medium, hard and soft.
+        const uint8_t sets[4][2]={{17,12},{17,14},{18,20},{16,8}};
+        for(int j=0;j<4;j++){
+            uint8_t *set=p+30+10*j;
+            set[1]=sets[j][0]; set[3]=1; set[5]=sets[j][1]; set[9]=j==0;
+        }
+        break;
+    }
     case 11:p[30]=3;p[32]=1;put32(p+36,87500);p[49]=1;break;
     }
     return n;

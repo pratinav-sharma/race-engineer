@@ -109,6 +109,12 @@ int main(void){
     assert(send(&d,10,sizeof d)==ACCEPT&&r.wear==13&&r.wheel==3);
     d.cars[ME].rightWing=20;
     assert(send(&d,10,sizeof d)==WING&&r.rightWing==20);
+    st.cars[20].visual=18; st.cars[20].age=11;
+    assert(send(&st,7,sizeof st)==ACCEPT&&carAt(&r,20).compound==18&&carAt(&r,20).age==11);
+    assert(carAt(&r,22).position==24&&carAt(&r,22).gap==9000);
+    static struct __attribute__((packed)) { Header h; uint8_t car, sets[20][10], fitted; } g;
+    g.car=ME; g.sets[19][1]=17; g.sets[19][3]=1; g.sets[19][5]=16;
+    assert(send(&g,12,231)==ACCEPT&&tyreSetAt(&r,19).compound==17&&tyreSetAt(&r,19).life==16);
 
     says(REQUEST_OVERTAKE,"Data unavailable.");
     assert(send(&x,16,sizeof x)==ACCEPT);

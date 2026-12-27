@@ -21,6 +21,8 @@
             ("22 seconds", .pitLoss(22,explicit:false)),
             ("Twenty one", .pitLoss(21,explicit:false)),
             ("Should we box now?", .strategy(.stop,"should we box now")),
+            ("What if there’s a safety car?", .strategy(.safetyCar,"what if there s a safety car")),
+            ("Should we pit under the safety car?", .strategy(.safetyCar,"should we pit under the safety car")),
             ("Am I catching him?", .strategy(.trendAhead,"am i catching him")),
             ("Is the car behind closing?", .strategy(.trendBehind,"is the car behind closing")),
             ("Am I pulling away?", .strategy(.trendBehind,"am i pulling away")),
@@ -31,7 +33,7 @@
             precondition(RadioIntent.parse(phrase,requireEngineer:true) == nil)
             precondition(RadioIntent.parse("Hey Engineer, " + phrase + " please",requireEngineer:true) == intent)
         }
-        for phrase in ["", "stop", "time", "the driver behind is approaching", "box box", "he should push", "the battery is low", "should I order dinner", "he is catching us", "am I catching the bus"] {
+        for phrase in ["", "stop", "time", "the driver behind is approaching", "box box", "safety car", "the safety car is out", "he should push", "the battery is low", "should I order dinner", "he is catching us", "am I catching the bus"] {
             precondition(RadioIntent.parse(phrase,requireEngineer:false) == nil)
         }
         for invalid in [".22","-20","two cars","90.5 seconds","zero","twelve to twenty","21 or 22","4","91","a hundred","twenty more","sixty sixty"] {

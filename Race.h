@@ -3,6 +3,14 @@
 
 enum { MAX_CARS=24, PACKETS=17 }; // The 2026 season pack grid and packet range.
 
+// One slot per car. Compound and age stay visible when online rivals restrict telemetry.
+typedef struct {
+    int position, lap, pit, stops, active, gap, lastMS, compound, age;
+    float distance; // Metres covered since the start of the session.
+} Car;
+typedef struct { int compound, available, fitted, life; } TyreSet; // life is rated laps left.
+enum { TYRE_SETS=20 };
+
 typedef struct {
     uint64_t uid, retired;
     uint32_t frame[PACKETS];
@@ -18,6 +26,10 @@ typedef struct {
     int pitLossMS, trafficAheadMS, trafficBehindMS, trafficPosition;
     int intervals[MAX_CARS+1]; // Indexed by position, zero where timing is unusable.
     uint32_t lastMS, bestMS;
+    int trackLength, trackId; // Metres and the game's circuit number, -1 if unknown.
+    float lapDistance;
+    Car field[MAX_CARS];
+    TyreSet sets[TYRE_SETS]; // The player's own allocation.
     int format; // UDP format of this session, 2025 or 2026.
     // Car Telemetry 2, format 2026 only. Valid while packet 16 is fresh.
     int rules26, aeroStraight, aeroAllowed, overtakeActive, overtakeAllowed, overtakeIn;
@@ -29,6 +41,8 @@ enum { REQUEST_GAPS=20, REQUEST_TYRES, REQUEST_PLAN, REQUEST_ERS,
        REQUEST_PACE, REQUEST_DAMAGE, REQUEST_STATUS, REQUEST_OVERTAKE };
 void setPitLoss(Race *r,int lossMS);
 int feed(Race *r,const uint8_t *p,int n,double now);
+Car carAt(const Race *r,int slot); // Zero-based slot. Out of range returns an empty car.
+TyreSet tyreSetAt(const Race *r,int index);
 int modernF1(const Race *r); // Cars whose battery reads against a 4 MJ store.
 int fresh(const Race *r,int id,double now);
 int radioClear(const Race *r,double now);
