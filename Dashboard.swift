@@ -3,7 +3,7 @@ import SwiftUI
 struct Board {
     var connected = false
     var position = "—", lap = "—", speed = "—", last = "—", best = "—"
-    var ahead = "—", behind = "—", battery = "—", drs = "—", fuel = "—"
+    var ahead = "—", behind = "—", battery = "—", drs = "—", wingLabel = "DRS", overtake = "", fuel = "—"
     var front = "—", rear = "—", compound = "Tires", wing = "—"
     var flag = "", penalty = "", plan = "No confirmed pit window"
     init() {}
@@ -17,7 +17,7 @@ struct Board {
         let telemetry = fresh(&r,6,time) != 0
         connected = fresh(&r,2,time) != 0
         if connected {
-            if r.pos > 0 && r.pos <= 22 { position = "P\(r.pos)" }
+            if r.pos > 0 && r.pos <= Int32(MAX_CARS) { position = "P\(r.pos)" }
             lap = session && r.total > 0 ? "\(r.lap) / \(r.total)" : "\(r.lap)"
             if r.gap > 0 { ahead = String(format:"%.3f", Double(r.gap)/1000) }
             if r.behind > 0 { behind = String(format:"%.3f", Double(r.behind)/1000) }
@@ -36,19 +36,26 @@ struct Board {
         }
         if windowOK(&r,time) != 0 {
             plan = "Game pit plan   L\(r.ideal)"
-            if (1...22).contains(r.rejoin) { plan += "   ·   Est. P\(r.rejoin)" }
+            if (1...Int32(MAX_CARS)).contains(r.rejoin) { plan += "   ·   Est. P\(r.rejoin)" }
         }
         if telemetry { speed = "\(r.speed)" }
         if status {
             let names = [16:"Soft",17:"Medium",18:"Hard",7:"Intermediate",8:"Wet"]
             if let name = names[Int(r.compound)] { compound = "\(name)  ·  \(r.age) laps" }
-            battery = session && r.formula == 0 && r.energy <= 4000000
+            battery = session && modernF1(&r) != 0 && r.energy <= 4000000
                 ? String(format:"≈%.0f%%",Double(r.energy)/40000)
                 : String(format:"%.2f MJ",Double(r.energy)/1e6)
             fuel = String(format:"%+.2f",Double(r.fuel))
             drs = r.allowed != 0 ? "Allowed" : "Off"
         }
         if telemetry && r.drs != 0 { drs = "Open" }
+        // 2026 cars replace DRS with active aero and overtake mode.
+        if fresh(&r,16,time) != 0 && r.rules26 != 0 {
+            wingLabel = "Aero"
+            drs = r.aeroStraight != 0 ? "Straight" : r.aeroAllowed != 0 ? "Allowed" : "Corner"
+            overtake = r.overtakeActive != 0 ? "Active" : r.overtakeAllowed != 0 ? "Available" :
+                r.overtakeIn > 0 ? "In \(r.overtakeIn) m" : "Off"
+        }
         if fresh(&r,10,time) != 0 {
             let w = r.tyres, t = r.temp
             front = "\(w.2)%   /   \(w.3)%"
@@ -81,9 +88,9 @@ struct Dashboard: View {
     }
     private var connection: some View {
         VStack(alignment:.leading,spacing:10) {
-            Text("PS5   /   UDP DESTINATION").font(.caption.bold()).foregroundStyle(lime)
+            Text("CONSOLE OR PC   /   UDP DESTINATION").font(.caption.bold()).foregroundStyle(lime)
             Text("\(radio.ip)   ·   20777").font(.title2.bold().monospacedDigit()).textSelection(.enabled)
-            Text("In F1 25, open Telemetry Settings. Turn UDP on and broadcast off. Enter this address and port. Choose 2025 at 20 Hz, then start driving.")
+            Text("In F1 25, open Telemetry Settings. Turn UDP on and broadcast off. Enter this address and port. Choose format 2025 or 2026 at 20 Hz, then start driving.")
                 .font(.subheadline).foregroundStyle(.secondary)
             Button("Run strategy demo · 58s") { radio.start(simulated:true,strategy:true) }
                 .buttonStyle(.bordered)
@@ -98,7 +105,8 @@ struct Dashboard: View {
             HStack { metric("Position",b.position); metric("Lap",b.lap); metric("km/h",b.speed) }
             HStack { metric("Ahead · s",b.ahead); metric("Behind · s",b.behind) }
             HStack { metric("Last lap",b.last); metric("Best lap",b.best) }
-            HStack { metric("ERS",b.battery); metric("DRS",b.drs); metric("Fuel · laps",b.fuel) }
+            HStack { metric("ERS",b.battery); metric(b.wingLabel,b.drs); metric("Fuel · laps",b.fuel) }
+            if !b.overtake.isEmpty { metric("Overtake mode",b.overtake) }
             Text(b.plan).font(.headline).foregroundStyle(lime).padding(.vertical,4)
             VStack(alignment:.leading,spacing:9) {
                 Text(b.compound).bold()
@@ -224,7 +232,7 @@ struct Dashboard: View {
                              "Six simulated laps. On lap four, ask “Undercut”, reply “20 seconds”, then ask “And the other one?”")
                             .font(.caption).foregroundStyle(.secondary)
                     }
-                    Button("Exit demo and connect PS5") { radio.start() }.buttonStyle(.bordered)
+                    Button("Exit demo and connect game") { radio.start() }.buttonStyle(.bordered)
                 } else if !b.connected { connection }
                 if b.connected { dataPanel }
                 if radio.report.hasData {

@@ -3,8 +3,15 @@
 #include <math.h>
 #include <stdio.h>
 
-// EA F1 25 UDP v3. Offsets are packed, little endian. Never cast unaligned bytes.
-static const int sizes[12] = {[1]=753,[2]=1285,[3]=45,[6]=1352,[7]=1239,[10]=1041,[11]=1460};
+// EA F1 25 UDP v3 and 2026 Season Pack v1.2. Offsets are packed, little endian.
+// Never cast unaligned bytes. Every field read here has the same offset within a
+// car record in both formats. Only grid size, packet size and two strides differ.
+typedef struct { int cars, telemetry, status, sizes[PACKETS]; } Layout;
+static const Layout season25={22,60,55,{[1]=753,[2]=1285,[3]=45,[6]=1352,[7]=1239,[10]=1041,[11]=1460}};
+static const Layout season26={24,59,59,{[1]=926,[2]=1399,[3]=45,[6]=1448,[7]=1445,[10]=1133,[11]=1460,[16]=269}};
+static const Layout *layout(int format){
+    return format==2025?&season25:format==2026?&season26:NULL;
+}
 static uint16_t u16(const uint8_t *p){return (uint16_t)(p[0]+256u*p[1]);}
 static unsigned u32(const uint8_t *p){return u16(p)+((uint32_t)u16(p+2)<<16);}
 static float real32(const uint8_t *p){
@@ -13,8 +20,9 @@ static float real32(const uint8_t *p){
     memcpy(&x,&bits,sizeof x);
     return x;
 }
+int modernF1(const Race *r){return r->formula==0||r->formula==13;} // 13 is F1 26.
 int fresh(const Race *r,int id,double now){
-    return id>=0 && id<12 && r->seen[id]>0 && now>=r->seen[id] && now-r->seen[id]<3;
+    return id>=0 && id<PACKETS && r->seen[id]>0 && now>=r->seen[id] && now-r->seen[id]<3;
 }
 // Wait for settled steering and braking, and never infer a straight from lost telemetry.
 int radioClear(const Race *r,double now){
@@ -57,9 +65,9 @@ void setPitLoss(Race *r,int lossMS){
     r->pitLossMS=lossMS>=5000&&lossMS<=90000?lossMS:0;
     r->trafficPosition=0;
     r->trafficAheadMS=r->trafficBehindMS=-1;
-    if(!r->pitLossMS||r->pos<1||r->pos>22||!r->active||r->pit)return;
+    if(!r->pitLossMS||r->pos<1||r->pos>MAX_CARS||!r->active||r->pit)return;
     int delta=lossMS;
-    for(int pos=r->pos+1;pos<=22;pos++){
+    for(int pos=r->pos+1;pos<=MAX_CARS;pos++){
         int gap=r->intervals[pos];
         if(gap<=0)return;
         if(gap>=delta){
@@ -75,26 +83,27 @@ void setPitLoss(Race *r,int lossMS){
     }
 }
 static int laps(Race *r,const uint8_t *p,int index,double now){
+    const int cars=layout(r->format)->cars;
     const uint8_t *a=p+29+57*index;
     int prev=r->lap, penalty=r->penalty, pit=r->pit, active=r->active;
     r->lap=a[33];r->pos=a[32];r->pit=a[34];r->active=a[45]==2;
     r->resultStatus=a[45]; r->invalidLap=a[37]!=0;
     r->rivalCar=r->rivalLap=r->rivalLastMS=r->rivalStops=r->rivalInvalid=0;
     memset(r->intervals,0,sizeof r->intervals);
-    int counts[23]={0};
+    int counts[MAX_CARS+1]={0};
     r->lastMS=u32(a)==UINT32_MAX?0:u32(a);r->penalty=a[38];
     r->gap=r->pos>1?gapMS(a):0;
     r->behind=0;
     r->aheadCar=r->behindCar=0;
     int fronts=0, rears=0;
-    for(int j=0;j<22;j++){
+    for(int j=0;j<cars;j++){
         const uint8_t *other=p+29+57*j;
-        if(other[45]!=2||r->pos<1||r->pos>22)continue;
+        if(other[45]!=2||r->pos<1||r->pos>cars)continue;
         // Only compare active rivals on the same lap and outside pit lane.
         // Keep raw gap readouts separate from this stricter trend check.
         int comparable=other[33]==r->lap&&!other[34];
         int pos=other[32];
-        if(pos>r->pos&&pos<=22){
+        if(pos>r->pos&&pos<=cars){
             counts[pos]++;
             r->intervals[pos]=counts[pos]==1&&comparable?gapMS(other):0;
         }
@@ -108,7 +117,7 @@ static int laps(Race *r,const uint8_t *p,int index,double now){
             fronts++;
             if(comparable&&r->gap)r->aheadCar=j+1;
         }
-        if(r->pos<22&&other[32]==r->pos+1){
+        if(r->pos<cars&&other[32]==r->pos+1){
             rears++;
             r->behind=gapMS(other);
             if(comparable&&r->behind)r->behindCar=j+1;
@@ -130,7 +139,7 @@ static int laps(Race *r,const uint8_t *p,int index,double now){
     if((r->pit&&!pit)||(!r->active&&active))return CANCEL_CALL;
     if(!running(r,now)||!active||r->pit)return ACCEPT;
     if(r->penalty>penalty&&r->penalty<255)return TIME_PENALTY;
-    if(!r->caution&&prev>0&&r->lap==prev+1&&r->lap>r->called&&r->pos>0&&r->pos<=22){
+    if(!r->caution&&prev>0&&r->lap==prev+1&&r->lap>r->called&&r->pos>0&&r->pos<=cars){
         r->called=r->lap;
         return LAP_CALL;
     }
@@ -160,21 +169,24 @@ static int special(Race *r,const uint8_t *p,double now){
 }
 int feed(Race *r,const uint8_t *p,int n,double now){
     if(!r||!p||n<29||!isfinite(now)||now<=0)return 0;
-    if(u16(p)!=2025)return -1;
+    int format=u16(p);
+    const Layout *l=layout(format);
+    if(!l)return -1;
     int id=p[6],i=p[27];
-    if(id>=12||!sizes[id])return 0;
-    if(n!=sizes[id]||p[5]!=1||i>=22)return -1;
+    if(id>=PACKETS||!l->sizes[id])return 0;
+    if(n!=l->sizes[id]||p[5]!=1||i>=l->cars)return -1;
     if(id==11&&p[29]!=i)return 0;
     if(id==3&&memcmp(p+29,"SCAR",4)&&memcmp(p+29,"FLBK",4)&&
        memcmp(p+29,"LGOT",4)&&memcmp(p+29,"RDFL",4))return 0;
     uint64_t uid=u32(p+7)|((uint64_t)u32(p+11)<<32);
     int changed=r->uid!=uid;
-    int reset=changed||r->player!=i;
+    // Changing the format in the game menu mid-session starts again from clean state.
+    int reset=changed||r->player!=i||r->format!=format;
     if(changed&&uid&&uid==r->retired)return 0;
     unsigned f=u32(p+23);
     if(!changed&&r->seen[id]&&(f<r->frame[id]||(f==r->frame[id]&&id!=3)))return 0;
     // Commit only after validating the payload, including across session changes.
-    Race next=reset?(Race){.uid=uid,.retired=changed?r->uid:r->retired,.player=i}:*r;
+    Race next=reset?(Race){.uid=uid,.retired=changed?r->uid:r->retired,.player=i,.format=format}:*r;
     const uint8_t *a=p+29;
     int event=ACCEPT;
     switch(id){
@@ -188,7 +200,7 @@ int feed(Race *r,const uint8_t *p,int n,double now){
         event=special(&next,p,now);
         break;
     case 6: {
-        a+=60*i;
+        a+=l->telemetry*i;
         float steer=real32(a+6), brake=real32(a+10);
         if(!isfinite(steer)||!isfinite(brake)||fabsf(steer)>0.18f||brake>0.15f||brake<0)
             next.busyUntil=now+0.55;
@@ -197,7 +209,7 @@ int feed(Race *r,const uint8_t *p,int n,double now){
         break;
     }
     case 7:
-        a+=55*i;
+        a+=l->status*i;
         next.fuel=real32(a+13); next.allowed=a[22]==1;
         next.compound=a[26]; next.age=a[27];
         next.energy=real32(a+37); next.mode=a[41];
@@ -230,6 +242,12 @@ int feed(Race *r,const uint8_t *p,int n,double now){
         }
         break;
     }
+    case 16:
+        a+=10*i;
+        next.aeroStraight=a[0]==1; next.aeroAllowed=a[1]==1;
+        next.overtakeAllowed=a[4]==1; next.overtakeActive=a[5]==1;
+        next.overtakeIn=u16(a+6); next.rules26=a[8]==1;
+        break;
     }
     next.seen[id]=now;next.frame[id]=f;
     *r=next;
@@ -246,7 +264,7 @@ int radioLine(const Race *r,int kind,double now,char *out,int capacity){
     char plan[100]="",tyre[75]="",battery[64]="",ahead[56]="",behind[56]="";
     if(windowOK(r,now)){
         if(r->ideal==r->lap){
-            if(r->rejoin>=1&&r->rejoin<=22)
+            if(r->rejoin>=1&&r->rejoin<=MAX_CARS)
                 snprintf(plan,sizeof plan,"Planned stop this lap. Estimated rejoin P %d.",r->rejoin);
             else snprintf(plan,sizeof plan,"Planned stop this lap.");
         }else if(r->ideal==r->lap+1)snprintf(plan,sizeof plan,"Planned stop next lap.");
@@ -254,7 +272,7 @@ int radioLine(const Race *r,int kind,double now,char *out,int capacity){
     }
     if(fresh(r,10,now))snprintf(tyre,sizeof tyre,"%s %d percent worn.",wheels[r->wheel],r->wear);
     if(fresh(r,7,now)){
-        if(fresh(r,1,now)&&r->formula==0&&r->energy<=4000000)
+        if(fresh(r,1,now)&&modernF1(r)&&r->energy<=4000000)
             snprintf(battery,sizeof battery,"Battery about %.0f percent.",r->energy/40000.0);
         else snprintf(battery,sizeof battery,"Energy %.2f megajoules.",r->energy/1e6);
     }
@@ -287,6 +305,14 @@ int radioLine(const Race *r,int kind,double now,char *out,int capacity){
     case REQUEST_GAPS:
         if(*ahead||*behind)return snprintf(out,cap,"%s %s",ahead,behind);
         break;
+    case REQUEST_OVERTAKE:
+        if(r->format==2025)return snprintf(out,cap,"Overtake mode needs UDP format 2026.");
+        if(!fresh(r,16,now))break;
+        if(!r->rules26)return snprintf(out,cap,"No overtake mode on this car.");
+        if(r->overtakeActive)return snprintf(out,cap,"Overtake mode active.");
+        if(r->overtakeAllowed)return snprintf(out,cap,"Overtake mode available.");
+        if(r->overtakeIn)return snprintf(out,cap,"Overtake mode in %d meters.",r->overtakeIn);
+        return snprintf(out,cap,"Overtake mode not available.");
     case REQUEST_PACE:
         if(fresh(r,2,now)&&r->lastMS){
             if(fresh(r,11,now)&&r->bestMS)
@@ -295,7 +321,7 @@ int radioLine(const Race *r,int kind,double now,char *out,int capacity){
         }
         break;
     case LAP_CALL:case REQUEST_STATUS:
-        if(fresh(r,2,now)&&r->lap>0&&r->pos>0&&r->pos<=22){
+        if(fresh(r,2,now)&&r->lap>0&&r->pos>0&&r->pos<=MAX_CARS){
             if(kind==LAP_CALL&&!running(r,now))return 0;
             if(*plan&&r->ideal<=r->lap+1)return snprintf(out,cap,"Lap %d, P %d. %s",r->lap,r->pos,plan);
             if(fresh(r,1,now)&&r->lap==r->total)return snprintf(out,cap,"Final lap. P %d. %s %s",r->pos,behind,battery);
@@ -311,9 +337,9 @@ int radioLine(const Race *r,int kind,double now,char *out,int capacity){
 static void put32(uint8_t *p,unsigned x){for(int j=0;j<4;j++)p[j]=(uint8_t)(x>>(j*8));}
 static void putFloat(uint8_t *p,float x){uint32_t u;memcpy(&u,&x,4);put32(p,u);}
 int demoPacket(int t,int id,uint8_t *p,int cap){
-    if(!p||t<0||t>=360||id<0||id>=12||!sizes[id]||cap<sizes[id])return 0;
+    if(!p||t<0||t>=360||id<0||id>=PACKETS||!season25.sizes[id]||cap<season25.sizes[id])return 0;
     if(id==3&&t!=130)return 0;
-    int n=sizes[id];
+    int n=season25.sizes[id];
     memset(p,0,n); p[0]=233;p[1]=7;p[2]=25;p[5]=1;p[6]=(uint8_t)id;p[7]=42;p[28]=255;
     put32(p+23,(unsigned)t);
     uint8_t *a=p+29;

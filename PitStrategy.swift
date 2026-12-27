@@ -35,7 +35,7 @@ struct PitStrategy {
         var r = state
         return fresh(&r,1,time) != 0 && fresh(&r,2,time) != 0 && time-r.seen.2 < 1 &&
             r.race != 0 && r.active != 0 && r.paused == 0 && r.caution == 0 &&
-            r.red == 0 && r.pit == 0 && r.rain == 0 && (1...22).contains(r.pos) &&
+            r.red == 0 && r.pit == 0 && r.rain == 0 && (1...Int32(MAX_CARS)).contains(r.pos) &&
             r.lap > 0 && r.lap < r.total
     }
 
@@ -45,7 +45,7 @@ struct PitStrategy {
             return
         }
         guard packet == 2 else { return }
-        guard r.pos > 1, (1...22).contains(r.rivalCar),
+        guard r.pos > 1, (1...Int32(MAX_CARS)).contains(r.rivalCar),
               r.rivalLap == r.lap || r.rivalLap == r.lap+1 else {
             self = PitStrategy()
             return
@@ -90,8 +90,8 @@ struct PitStrategy {
         guard Self.green(r,time) else { return nil }
         let planned = windowOK(&r,time) != 0
         let when = r.ideal == r.lap ? "this lap" : r.ideal == r.lap+1 ? "next lap" : "lap \(r.ideal)"
-        let gameRank = planned && (r.pos...22).contains(r.rejoin) ? "Game estimates P\(r.rejoin) for its planned stop." : ""
-        let projection = (r.pos...22).contains(r.trafficPosition) && (5000...90000).contains(r.pitLossMS)
+        let gameRank = planned && (r.pos...Int32(MAX_CARS)).contains(r.rejoin) ? "Game estimates P\(r.rejoin) for its planned stop." : ""
+        let projection = (r.pos...Int32(MAX_CARS)).contains(r.trafficPosition) && (5000...90000).contains(r.pitLossMS)
         let traffic: Traffic
         let rejoin: Response
         let summary: String

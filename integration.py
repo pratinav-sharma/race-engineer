@@ -16,7 +16,7 @@ with tempfile.TemporaryDirectory() as folder:
         assert 'APEX' in proc.stdout.readline()
         with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sender:
             for i in range(2):
-                for ms,p in replay.demo():
+                for ms,p in replay.demo(2025+i):
                     if p[6] in (1,2,10) and ms%500==0:
                         sender.sendto(p,('127.0.0.1',20777))
                         time.sleep(.003)
@@ -27,4 +27,4 @@ with tempfile.TemporaryDirectory() as folder:
     assert proc.returncode==0
     assert out.count('Connected to')==2 and out.count('Signal lost')==1,out
     assert out.count('RADIO  Lap 2')==2 and out.count('RADIO  Lap 3')==2,out
-    print('Local UDP passed. Two connections, one timeout, four lap calls.')
+    print('Local UDP passed. A 2025 then a 2026 session, one timeout, four lap calls.')

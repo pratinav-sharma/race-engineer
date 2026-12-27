@@ -64,7 +64,7 @@ int main(int argc,char **argv){
     signal(SIGINT,quit);signal(SIGTERM,quit);
     puts("APEX   |   UDP 20777   |   Use the LAN address on the PS5 network");
     addresses();
-    puts("Type a key and press Return: g gaps, t tires, p plan, e ERS, l lap, w wing, s status, q quit");
+    puts("Type a key and press Return: g gaps, t tires, p plan, e ERS, l lap, w wing, s status, o overtake, q quit");
     int input=isatty(STDIN_FILENO);
     double last=0,printed=0;
     AlertQueue alerts={0};
@@ -88,7 +88,7 @@ int main(int argc,char **argv){
             if(!fgets(buf,sizeof buf,stdin))input=0;
             else if(buf[0]=='q')break;
             else{
-                const char *keys="gtpelws";
+                const char *keys="gtpelwso";
                 const char *key=strchr(keys,buf[0]);
                 if(key)speak(&race,REQUEST_GAPS+(int)(key-keys));
             }
@@ -102,7 +102,7 @@ int main(int argc,char **argv){
         ssize_t n=recvfrom(fd,data,sizeof data,0,(struct sockaddr *)&from,&len);
         if(n<=0||(source&&source!=from.sin_addr.s_addr))continue;
         int event=feed(&race,data,(int)n,now);
-        if(event<0&&now-printed>1){puts("Check UDP format. Choose 2025.");printed=now;}
+        if(event<0&&now-printed>1){puts("Check UDP format. Choose 2025 or 2026.");printed=now;}
         if(event<=0)continue;
         if(!last)printf("Connected to %s\n",inet_ntoa(from.sin_addr));
         last=now;source=from.sin_addr.s_addr;

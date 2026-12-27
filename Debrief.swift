@@ -132,7 +132,7 @@ struct Debrief: Codable, Equatable {
             return
         }
         let number = Int(r.lap), position = Int(r.pos)
-        let positionOK = (1...22).contains(position)
+        let positionOK = (1...Int(MAX_CARS)).contains(position)
         let terminal = packet == 2 && (3...7).contains(r.resultStatus)
         if terminal {
             result = r.resultStatus

@@ -5,7 +5,7 @@ import Speech
 #endif
 
 enum Question: Int32, CaseIterable {
-    case gaps = 20, tyres, plan, battery, pace, damage, status
+    case gaps = 20, tyres, plan, battery, pace, damage, status, overtake
     var title: String {
         switch self {
         case .gaps: return "Gaps"
@@ -15,6 +15,7 @@ enum Question: Int32, CaseIterable {
         case .pace: return "Lap time"
         case .damage: return "Wing"
         case .status: return "Status"
+        case .overtake: return "Overtake"
         }
     }
 }
@@ -82,6 +83,9 @@ enum RadioIntent: Equatable {
              "how are the tires", "how are my tyres", "how are the tyres": return .ask(.tyres)
         case "battery", "battery level", "energy", "ers", "e r s", "how much battery do i have",
              "how s my battery", "what s my battery": return .ask(.battery)
+        case "overtake", "overtake mode", "can i use overtake", "can i use overtake mode",
+             "do i have overtake", "do i have overtake mode", "is overtake available",
+             "is overtake mode available": return .ask(.overtake)
         case "undercut", "under cut", "can we undercut", "can we undercut him", "what about the undercut":
             return .strategy(.undercut,phrase)
         case "overcut", "over cut", "can we overcut", "can we overcut him", "what about the overcut":
