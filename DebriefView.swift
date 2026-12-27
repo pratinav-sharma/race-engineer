@@ -3,6 +3,7 @@ import SwiftUI
 struct DebriefView: View {
     let report: Debrief
     let demo: Bool
+    var synced = false
 
     private func gain(_ value: Int) -> String {
         if value == 0 { return "Held" }
@@ -28,7 +29,7 @@ struct DebriefView: View {
                             .font(.text(14)).foregroundColor(Palette.muted)
                     }
                 }.accessibilityElement(children:.combine)
-                Text(demo ? "From the demo. Your last race is still saved." : "Saved on this iPhone.")
+                Text(demo ? "From the demo. Your last race is still saved." : synced ? "Saves to your account after the race." : "Saved on this iPhone.")
                     .font(.text(13)).foregroundColor(Palette.muted)
                 if report.laps.count > 1 {
                     Panel {

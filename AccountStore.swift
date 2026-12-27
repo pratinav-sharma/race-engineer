@@ -12,6 +12,7 @@ import SwiftUI
     @Published var problem = ""
     let config: AccountConfig?
     private var nonce = ""
+    private var signOuts = 0
     private static let slot: [String:Any] = [kSecClass as String:kSecClassGenericPassword,
                                              kSecAttrService as String:"dev.pratinav.ApexRadio.account",
                                              kSecAttrAccount as String:"session"]
@@ -59,12 +60,39 @@ import SwiftUI
         guard !busy, let old = session, old.expires.timeIntervalSinceNow < 600 else { return }
         busy = true
         defer { busy = false }
-        do { try keep(await send(.refresh(old.refresh))) }
-        catch AccountError.signedOut { signOut() }
+        let before = signOuts
+        do {
+            let data = try await send(.refresh(old.refresh))
+            if before == signOuts { try keep(data) }
+        }
+        catch AccountError.signedOut { if before == signOuts { signOut() } }
         catch {}
     }
 
+    // Runs a call as the player. The answer is dropped if they left meanwhile.
+    func authorized(_ call: (String) -> AccountAPI.Call) async throws -> Data {
+        await renew()
+        guard let session, session.expires > Date() else { throw AccountError.offline }
+        let before = signOuts
+        let data = try await send(call(session.access))
+        guard before == signOuts else { throw AccountError.signedOut }
+        return data
+    }
+
+    func deleteAccount() async -> Bool {
+        problem = ""
+        do { _ = try await authorized { .delete(token:$0) } }
+        catch {
+            problem = error as? AccountError == .offline ? AccountError.offline.message
+                                                        : "Your account wasn’t deleted. Try again in a moment."
+            return false
+        }
+        signOut()
+        return true
+    }
+
     func signOut() {
+        signOuts += 1
         session = nil
         SecItemDelete(Self.slot as CFDictionary)
     }

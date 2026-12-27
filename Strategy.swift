@@ -1,6 +1,6 @@
 import Foundation
 
-enum RaceGoal: String, CaseIterable {
+enum RaceGoal: String, CaseIterable, Codable {
     case automatic = "Adaptive", attack = "Push", protect = "Protect"
 }
 

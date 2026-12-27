@@ -4,7 +4,10 @@ struct ConnectView: View {
     @ObservedObject var radio: Radio
     @ObservedObject var account: AccountStore
     let setUp: () -> Void
+    let leave: () -> Void
     let close: () -> Void
+    @State private var deleting = false
+    @State private var confirming = false
     private var b: Board { radio.board }
 
     var body: some View {
@@ -55,12 +58,28 @@ struct ConnectView: View {
                 HStack {
                     Text(account.session?.email ?? "Signed in").font(.text(14)).foregroundColor(Palette.muted).lineLimit(1)
                     Spacer()
-                    Button("Sign out") { account.signOut(); setUp() }.buttonStyle(LinkButton())
+                    Button("Sign out") { leave(); setUp() }.buttonStyle(LinkButton())
                 }
+                Button(deleting ? "Deleting" : "Delete account") { confirming = true }.buttonStyle(LinkButton()).disabled(deleting)
+                    .confirmationDialog("Delete your account?",isPresented:$confirming,titleVisibility:.visible) {
+                        Button("Delete account",role:.destructive,action:delete)
+                        Button("Keep account",role:.cancel) {}
+                    } message: {
+                        Text("This erases your saved debriefs and settings from your account for good. Your last debrief stays on this iPhone.")
+                    }
+                if !account.problem.isEmpty { Text(account.problem).font(.text(14)).foregroundColor(Palette.amber) }
             }
             if !radio.note.isEmpty { Text(radio.note).font(.text(14)) }
             Text("Apex \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""), \(radio.diagnostics)")
                 .font(.text(13)).foregroundColor(Palette.muted)
+        }
+    }
+
+    private func delete() {
+        deleting = true
+        Task {
+            if await account.deleteAccount() { leave(); setUp() }
+            deleting = false
         }
     }
 

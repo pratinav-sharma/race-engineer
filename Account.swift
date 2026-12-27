@@ -46,11 +46,31 @@ struct AccountAPI {
     enum Call {
         case sendCode(email: String), verify(email: String, code: String)
         case apple(token: String, nonce: String), refresh(String)
+        case loadSettings(token: String), saveSettings(token: String, PlayerSettings.Saved)
+        case loadDebrief(token: String), saveDebrief(token: String, Debrief)
+        case delete(token: String)
+    }
+
+    private struct SettingsRow: Codable { let data: PlayerSettings.Saved }
+    private struct DebriefRow: Codable {
+        var session: String?
+        let report: Debrief
     }
 
     func request(_ call: Call) -> URLRequest {
         let path: String, query: String?, body: [String:Any]
         switch call {
+        case .loadSettings(let token):
+            return data("GET","settings","select=data",token)
+        case .saveSettings(let token, let saved):
+            return data("POST","settings","on_conflict=user_id",token,try? JSONEncoder().encode(SettingsRow(data:saved)))
+        case .loadDebrief(let token):
+            return data("GET","debriefs","select=report&order=saved_at.desc&limit=1",token)
+        case .saveDebrief(let token, let report):
+            let row = DebriefRow(session:report.session.map(String.init),report:report)
+            return data("POST","debriefs","on_conflict=user_id,session",token,try? JSONEncoder().encode(row))
+        case .delete(let token):
+            return data("POST","rpc/delete_account",nil,token,Data("{}".utf8))
         case .sendCode(let email): (path,query,body) = ("otp",nil,["email":email,"create_user":true])
         case .verify(let email, let code): (path,query,body) = ("verify",nil,["type":"email","email":email,"token":code])
         case .apple(let token, let nonce):
@@ -66,6 +86,29 @@ struct AccountAPI {
         request.setValue(config.key,forHTTPHeaderField:"apikey")
         request.httpBody = try? JSONSerialization.data(withJSONObject:body)
         return request
+    }
+
+    // The player's own rows. The database decides whose they are from the token.
+    private func data(_ method: String, _ path: String, _ query: String?, _ token: String, _ body: Data? = nil) -> URLRequest {
+        var parts = URLComponents(url:config.url.appendingPathComponent("rest/v1/"+path),resolvingAgainstBaseURL:false)!
+        parts.query = query
+        var request = URLRequest(url:parts.url!,timeoutInterval:15)
+        request.httpMethod = method
+        request.httpBody = body
+        request.setValue(config.key,forHTTPHeaderField:"apikey")
+        request.setValue("Bearer "+token,forHTTPHeaderField:"Authorization")
+        request.setValue("application/json",forHTTPHeaderField:"Content-Type")
+        // Saving the same race again replaces it.
+        if body != nil { request.setValue("resolution=merge-duplicates,return=minimal",forHTTPHeaderField:"Prefer") }
+        return request
+    }
+
+    static func settings(_ data: Data) throws -> PlayerSettings.Saved? {
+        do { return try JSONDecoder().decode([SettingsRow].self,from:data).first?.data } catch { throw AccountError.server }
+    }
+
+    static func debrief(_ data: Data) throws -> Debrief? {
+        do { return try JSONDecoder().decode([DebriefRow].self,from:data).first?.report } catch { throw AccountError.server }
     }
 
     static func check(_ status: Int, for call: Call) throws {

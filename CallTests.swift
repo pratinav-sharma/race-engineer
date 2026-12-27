@@ -160,6 +160,31 @@ import FoundationNetworking
         let session = try AccountAPI.session(reply,now:now)
         precondition(session.refresh == "r" && session.email == "a@b.co" && session.expires == now.addingTimeInterval(3600))
 
+        // Player data goes out as that player, and a saved race replaces its earlier copy.
+        let saved = PlayerSettings.Saved(settings:PlayerSettings(goal:.attack,quiet:true),changed:50)
+        let push = api.request(.saveSettings(token:"t",saved))
+        precondition(push.url?.absoluteString == "https://a.example/rest/v1/settings?on_conflict=user_id")
+        precondition(push.value(forHTTPHeaderField:"Authorization") == "Bearer t")
+        precondition(push.value(forHTTPHeaderField:"Prefer")?.contains("merge-duplicates") == true)
+        let row = String(decoding:push.httpBody ?? Data(),as:UTF8.self)
+        let kept = try AccountAPI.settings(Data("[\(row)]".utf8)), none = try AccountAPI.settings(Data("[]".utf8))
+        precondition(kept == saved && none == nil)
+        let report = try JSONDecoder().decode(Debrief.self,from:Data(#"{"session":18446744073709551615,"player":3,"laps":[],"result":3,"terminalPosition":4}"#.utf8))
+        let store = api.request(.saveDebrief(token:"t",report))
+        precondition(body(store)["session"] as? String == "18446744073709551615" && body(store)["user_id"] == nil)
+        let back = try AccountAPI.debrief(Data("[\(String(decoding:store.httpBody!,as:UTF8.self))]".utf8))
+        precondition(back == report)
+        precondition(api.request(.loadDebrief(token:"t")).url?.query == "select=report&order=saved_at.desc&limit=1")
+        precondition(api.request(.delete(token:"t")).url?.path == "/rest/v1/rpc/delete_account")
+
+        // Only a real change counts, and signing out lets the next account's choices win.
+        let shelf = SettingsShelf(defaults:UserDefaults(suiteName:"apex.tests")!)
+        shelf.keep(.init())
+        precondition(!shelf.note(PlayerSettings(),at:now) && shelf.note(saved.settings,at:now))
+        precondition(shelf.saved.changed == 1000 && shelf.saved.settings.goal == .attack)
+        shelf.release()
+        precondition(shelf.saved.changed == 0 && shelf.saved.settings == saved.settings)
+
         // Only a refused renewal signs the player out. An outage does not.
         func failure(_ status: Int, _ call: AccountAPI.Call) -> AccountError? {
             do { try AccountAPI.check(status,for:call); return nil } catch { return error as? AccountError }

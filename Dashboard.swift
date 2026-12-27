@@ -18,6 +18,7 @@ struct Dashboard: View {
 
     @ObservedObject var radio: Radio
     @StateObject private var account = AccountStore()
+    @StateObject private var sync = AccountSync()
     @AppStorage("setup.address") private var savedAddress = ""
     @State private var tab = Tab.race
     @State private var stage = Stage.setup
@@ -38,6 +39,7 @@ struct Dashboard: View {
                         .transition(leave)
                 case .connection:
                     ConnectView(radio:radio,account:account,setUp:{ setupStart = account.available && !account.signedIn ? nil : .device; show(.setup) },
+                                leave:{ sync.release(radio); account.signOut() },
                                 close:{ show(.race) })
                         .transition(rise)
                 case .race:
@@ -51,15 +53,25 @@ struct Dashboard: View {
         }
         .background(Palette.carbon.ignoresSafeArea())
         .preferredColorScheme(stage == .race && tab == .race && radio.call.kind.light ? .light : .dark)
-        .onAppear { if radio.demo { stage = .race } }
+        .onAppear { sync.start(radio); if radio.demo { stage = .race } }
         .onChange(of:radio.board.connected) { connected in
             guard connected, !radio.demo else { return }
             savedAddress = radio.ip
             if stage == .connection { show(.race) }
         }
         .onChange(of:radio.demo) { running in if running { tab = .race; show(.race) } }
-        .onChange(of:phase) { value in if value == .active { Task { await account.renew() } } }
-        .task { await account.renew() }
+        .onChange(of:phase) { value in if value == .active { save() } }
+        .onChange(of:account.signedIn) { signedIn in if signedIn { save() } }
+        .onChange(of:radio.report.finished) { finished in if finished { save() } }
+        .onChange(of:radio.settings) { settings in if sync.changed(settings) { save() } }
+        .task { save() }
+    }
+
+    private func save() {
+        Task {
+            await account.renew()
+            await sync.run(account,radio)
+        }
     }
 
     private var leave: AnyTransition {
@@ -84,7 +96,7 @@ struct Dashboard: View {
         case .race: RaceView(radio:radio,open:select,connect:{ show(.connection) })
         case .strategy: StrategyView(radio:radio)
         case .radio: RadioView(radio:radio)
-        case .debrief: DebriefView(report:radio.report,demo:radio.demo)
+        case .debrief: DebriefView(report:radio.report,demo:radio.demo,synced:account.signedIn)
         }
     }
 

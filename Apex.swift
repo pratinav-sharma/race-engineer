@@ -79,6 +79,17 @@ final class Radio: ObservableObject {
     @Published var useAI = true {
         didSet { cancelRequest() }
     }
+    var settings: PlayerSettings {
+        get { PlayerSettings(goal:raceGoal,quiet:quiet,noisyRoom:noisyRoom,tactics:tacticalCalls,useAI:useAI) }
+        set {
+            // Setting the same value again would interrupt the radio.
+            if raceGoal != newValue.goal { raceGoal = newValue.goal }
+            if quiet != newValue.quiet { quiet = newValue.quiet }
+            if noisyRoom != newValue.noisyRoom { noisyRoom = newValue.noisyRoom }
+            if tacticalCalls != newValue.tactics { tacticalCalls = newValue.tactics }
+            if useAI != newValue.useAI { useAI = newValue.useAI }
+        }
+    }
     @Published private(set) var advice: Advice?
     @Published private(set) var adviceSource = ""
     @Published private(set) var strategyStatus = ""
@@ -415,6 +426,21 @@ final class Radio: ObservableObject {
         if snapshot.hasData || (prior == snapshot.session && driver == snapshot.player) {
             snapshot.saveLatest()
         }
+    }
+
+    // The last real race, even while a demo is on screen.
+    var savedReport: Debrief {
+        var saved = liveReport.hasData ? liveReport : Debrief.loadLatest()
+        saved.interrupt()
+        return saved
+    }
+
+    // Brings back a race from the account unless a newer one has started here.
+    func restore(_ latest: Debrief, replacing session: UInt64?) {
+        guard latest.hasData, !board.connected || demo, savedReport.session == session else { return }
+        liveReport = latest
+        latest.saveLatest()
+        if !demo { report = latest }
     }
 
     func stop() {
