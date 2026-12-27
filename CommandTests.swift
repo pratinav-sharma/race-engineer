@@ -21,6 +21,7 @@
             ("22 seconds", .pitLoss(22,explicit:false)),
             ("Twenty one", .pitLoss(21,explicit:false)),
             ("Should we box now?", .strategy(.stop,"should we box now")),
+            ("What tyres is he on?", .strategy(.rivals,"what tyres is he on")),
             ("What if there’s a safety car?", .strategy(.safetyCar,"what if there s a safety car")),
             ("Should we pit under the safety car?", .strategy(.safetyCar,"should we pit under the safety car")),
             ("Am I catching him?", .strategy(.trendAhead,"am i catching him")),

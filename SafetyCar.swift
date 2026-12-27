@@ -87,10 +87,10 @@ struct SafetyCarPlan {
     private var used = Set<Int32>()
 
     private static func dry(_ compound: Int32) -> Bool { (16...18).contains(compound) }
-    private static func name(_ compound: Int32) -> String {
+    static func name(_ compound: Int32) -> String {
         compound == 16 ? "softs" : compound == 17 ? "mediums" : "hards"
     }
-    private static func target(_ r: Race) -> Int? {
+    static func target(_ r: Race) -> Int? {
         r.blocked == 0 && r.ideal >= r.lap && r.ideal < r.total ? Int(r.ideal) : nil
     }
 
@@ -108,7 +108,7 @@ struct SafetyCarPlan {
     }
 
     // Fastest available dry set rated to the finish. Failing that, the longest lasting.
-    private func nextSet(_ state: Race, laps: Int, at time: Double) -> (known: Bool, compound: Int32?, covers: Bool) {
+    func nextSet(_ state: Race, laps: Int, at time: Double) -> (known: Bool, compound: Int32?, covers: Bool) {
         var r = state
         // The game cycles this packet through all cars, so allow a longer gap.
         guard r.seen.12 > 0, time-r.seen.12 < 15 else { return (false,nil,false) }
@@ -124,6 +124,11 @@ struct SafetyCarPlan {
             return (true,best.compound,true)
         }
         return (true,sets.max(by: { $0.life < $1.life })?.compound,false)
+    }
+
+    // Too close to the line to make the pit entry on this lap.
+    static func boxLap(_ r: Race) -> String {
+        r.trackLength > 0 && Float(r.trackLength)-r.lapDistance < 400 ? "next lap" : "this lap"
     }
 
     // Position after a stop if every other car stays out. Nil when a gap is missing.
@@ -168,10 +173,8 @@ struct SafetyCarPlan {
         }
         func box(_ why: String) -> Advice {
             let tires = choice.compound.map { " for " + Self.name($0) } ?? ""
-            let left = Float(r.trackLength)-r.lapDistance
-            let when = r.trackLength > 0 && left < 400 ? "next lap" : "this lap"
             let traffic = exit.map { "Rejoin near P\($0.position) if nobody else stops." } ?? "Rejoin position unknown."
-            return Advice(.box,live ? "Box \(when)\(tires)." : "Box\(tires) if there's a safety car.",why+" "+traffic)
+            return Advice(.box,live ? "Box \(Self.boxLap(r))\(tires)." : "Box\(tires) if there's a safety car.",why+" "+traffic)
         }
 
         guard after >= 1 else { return stay("Final lap.") }

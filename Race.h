@@ -6,6 +6,7 @@ enum { MAX_CARS=24, PACKETS=17 }; // The 2026 season pack grid and packet range.
 // One slot per car. Compound and age stay visible when online rivals restrict telemetry.
 typedef struct {
     int position, lap, pit, stops, active, gap, lastMS, compound, age;
+    int penalties; // Unserved drive-through and stop-go penalties.
     float distance; // Metres covered since the start of the session.
 } Car;
 typedef struct { int compound, available, fitted, life; } TyreSet; // life is rated laps left.

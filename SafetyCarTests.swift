@@ -9,10 +9,10 @@ import Foundation
         r.uid = 9; r.race = 1; r.active = 1; r.player = 5; r.pos = 6; r.lap = 10; r.total = 20
         r.compound = 17; r.wear = 40; r.ideal = 12; r.latest = 14
         r.trackLength = Int32(track); r.lapDistance = 1000
-        set(&r,5,Car(position:6,lap:10,pit:0,stops:0,active:1,gap:1500,lastMS:90_000,compound:17,age:9,distance:46_000))
+        set(&r,5,Car(position:6,lap:10,pit:0,stops:0,active:1,gap:1500,lastMS:90_000,compound:17,age:9,penalties:0,distance:46_000))
         for (i,gap) in [1000,3000,5000,21_000].enumerated() {
             set(&r,6+i,Car(position:Int32(7+i),lap:10,pit:0,stops:0,active:1,gap:Int32(gap),
-                           lastMS:90_000,compound:17,age:9,distance:45_900-Float(i)*200))
+                           lastMS:90_000,compound:17,age:9,penalties:0,distance:45_900-Float(i)*200))
         }
         sets(&r,[(17,12,true),(18,20,false),(16,6,false)])
         stamp(&r,100)
@@ -136,7 +136,7 @@ import Foundation
                 let inLane = slot == 1 && ((lap == 4 && into > 90) || (lap == 5 && into < 15))
                 let stopped = slot == 1 && (lap > 5 || (lap == 5 && into > 5))
                 set(&r,slot,Car(position:Int32(slot+1),lap:Int32(lap),pit:inLane ? 1 : 0,stops:stopped ? 1 : 0,active:1,
-                                gap:0,lastMS:lap > 1 ? Int32(times[lap-2]) : 0,compound:17,age:1,distance:0))
+                                gap:0,lastMS:lap > 1 ? Int32(times[lap-2]) : 0,compound:17,age:1,penalties:0,distance:0))
             }
             disturb(&r,time)
             if meter.observe(r,at:1+time) { found += 1 }
