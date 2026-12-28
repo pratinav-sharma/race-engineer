@@ -165,7 +165,8 @@ final class Radio: ObservableObject {
     func say(_ message: String, urgent: Bool = false) {
         guard !message.isEmpty else { return }
         if urgent { silence() }
-        if !urgent && voice.isSpeaking { return }
+        if !urgent && voice.isSpeaking && voice.sampling.isEmpty { return }
+        voice.stop()
         strategyAfter = now + 6
         transcript.insert(message, at: 0)
         if transcript.count > 5 { transcript.removeLast() }
@@ -177,6 +178,18 @@ final class Radio: ObservableObject {
             if !handsFree { try audio.setCategory(.playback, options: [.mixWithOthers]) }
             try audio.setActive(true)
             try voice.speak(message)
+        } catch { note = error.localizedDescription }
+    }
+    // A sample gives way to a call that is being spoken, and any later call cuts it off.
+    func playSample(_ id: String) {
+        guard !voice.sampling.isEmpty || !voice.isSpeaking else { return }
+        silence()
+        micAfter = now + 0.6
+        do {
+            let audio = AVAudioSession.sharedInstance()
+            if !handsFree { try audio.setCategory(.playback, options: [.mixWithOthers]) }
+            try audio.setActive(true)
+            voice.playSample(id)
         } catch { note = error.localizedDescription }
     }
     func answer(_ kind: Int32, urgent: Bool) {

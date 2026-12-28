@@ -11,6 +11,7 @@ struct OnboardingView: View {
 
     @AppStorage("setup.device") private var deviceName = ""
     @AppStorage("setup.address") private var savedAddress = ""
+    @AppStorage("setup.voiced") private var voiced = false
     @AppStorage("setup.welcomed") private var welcomed = false
     @State private var step = SetupStep.welcome
     @State private var forward = true
@@ -78,6 +79,10 @@ struct OnboardingView: View {
         case .email: emailPage
         case .code: codePage
         case .device: devicePage
+        case .voice: VoiceStep(voice:radio.voice,play:{ radio.playSample($0) },back:{ go(.device) }) {
+            voiced = true
+            go(live ? .connected : .steps)
+        }
         case .steps: stepsPage
         case .help: helpPage
         case .ready: readyPage
@@ -200,7 +205,7 @@ struct OnboardingView: View {
                 Button {
                     if deviceName != item.rawValue { savedAddress = "" }
                     deviceName = item.rawValue
-                    go(live ? .connected : .steps)
+                    go(.afterDevice(live:live,voiceChosen:voiced,voices:radio.voice.natural.state != .unsupported))
                 } label: {
                     HStack {
                         Text(item.rawValue).font(.display(40,.black))
@@ -330,6 +335,39 @@ struct OnboardingView: View {
         .background(RoundedRectangle(cornerRadius:6).fill(Palette.panel))
         .overlay(RoundedRectangle(cornerRadius:6).strokeBorder(Palette.muted,lineWidth:2))
         .accessibilityElement(children:.combine)
+    }
+}
+
+// Hugh is picked already, so one tap moves on.
+struct VoiceStep: View {
+    let voice: EngineerVoice
+    @ObservedObject private var natural: NaturalVoice
+    let play: (String) -> Void
+    let back: () -> Void
+    let next: () -> Void
+
+    init(voice: EngineerVoice, play: @escaping (String) -> Void, back: @escaping () -> Void, next: @escaping () -> Void) {
+        self.voice = voice
+        natural = voice.natural
+        self.play = play
+        self.back = back
+        self.next = next
+    }
+
+    var body: some View {
+        SetupPage(back:back) {
+            HeadlineText(text:"Who’s on your radio?",largest:46).frame(height:84)
+            Text("Tap a name to hear it. You can change it later on the Radio tab.").font(.text(16)).foregroundColor(Palette.muted)
+                .fixedSize(horizontal:false,vertical:true)
+            VoiceList(voice:voice,play:play)
+        } footer: {
+            Button("Race with "+(NaturalSpeaker.all.first { $0.id == natural.speaker }?.name ?? ""),action:done).buttonStyle(PrimaryButton())
+        }
+    }
+
+    private func done() {
+        if !voice.sampling.isEmpty { voice.stop() }
+        next()
     }
 }
 

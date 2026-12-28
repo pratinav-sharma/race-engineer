@@ -3,6 +3,7 @@ import SwiftUI
 struct RadioView: View {
     @ObservedObject var radio: Radio
     @State private var phrases = false
+    @State private var choosing = false
     private var b: Board { radio.board }
 
     private var questions: [Question] {
@@ -62,9 +63,7 @@ struct RadioView: View {
                 Toggle("Important calls only",isOn:$radio.quiet)
                 Toggle("Mute voice",isOn:$radio.muted)
             }.font(.text(16)).tint(Palette.green)
-            Panel {
-                VoiceSettings(voice:radio.voice) { radio.say("Radio check. Loud and clear.",urgent:true) }
-            }.tint(Palette.white)
+            VoiceRow(voice:radio.voice) { choosing = true }
             Panel {
                 DisclosureGroup("Things you can say",isExpanded:$phrases) {
                     VStack(alignment:.leading,spacing:8) {
@@ -82,5 +81,6 @@ struct RadioView: View {
             Text("The mic pauses during replies and switches off in the background. No audio is saved or uploaded.")
                 .font(.text(13)).foregroundColor(Palette.muted)
         }
+        .sheet(isPresented:$choosing) { VoicePage(radio:radio) }
     }
 }

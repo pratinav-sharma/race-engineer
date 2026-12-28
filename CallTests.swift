@@ -137,7 +137,11 @@ import FoundationNetworking
         precondition(first(true,true,true,.xbox,"192.168.1.42") == .ready)
         precondition(first(false,false,true,.pc,"192.168.1.42") == .ready)
         precondition(SetupStep.ready.arrival == .race && SetupStep.steps.arrival == .celebrate)
-        precondition(SetupStep.code.arrival == .wait)
+        precondition(SetupStep.code.arrival == .wait && SetupStep.voice.arrival == .wait)
+        precondition(SetupStep.afterDevice(live:false,voiceChosen:false,voices:true) == .voice)
+        precondition(SetupStep.afterDevice(live:false,voiceChosen:true,voices:true) == .steps)
+        precondition(SetupStep.afterDevice(live:false,voiceChosen:false,voices:false) == .steps)
+        precondition(SetupStep.afterDevice(live:true,voiceChosen:false,voices:true) == .connected)
     }
 
     static func account() throws {

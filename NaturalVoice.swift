@@ -1,6 +1,6 @@
 import AVFoundation
+import Combine
 import Network
-import SwiftUI
 
 // Turns one radio line into sound, handed over in short pieces as it is made. Any other speech engine, on the iPhone or
 // on a server, can replace the current one by adopting this.
@@ -14,9 +14,11 @@ protocol LineRenderer: AnyObject, Sendable {
 struct NaturalSpeaker: Identifiable, Equatable {
     let id: String
     let name: String
+    let style: String
     // British men from Phonon's catalog. The first is the default.
-    static let all = ["Hugh", "Edwin", "Teddy", "Alfie", "Spencer", "Toby"].map {
-        NaturalSpeaker(id: "en_gb_" + $0, name: $0)
+    static let all = [("Hugh", "Soft and close"), ("Edwin", "Efficient and firm"), ("Teddy", ""),
+                      ("Alfie", ""), ("Spencer", ""), ("Toby", "")].map {
+        NaturalSpeaker(id: "en_gb_" + $0.0, name: $0.0, style: $0.1)
     }
 }
 
