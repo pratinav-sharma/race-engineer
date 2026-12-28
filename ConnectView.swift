@@ -3,11 +3,14 @@ import SwiftUI
 struct ConnectView: View {
     @ObservedObject var radio: Radio
     @ObservedObject var account: AccountStore
+    @ObservedObject var pass: PassStore
+    let offer: () -> Void
     let setUp: () -> Void
     let leave: () -> Void
     let close: () -> Void
     @State private var deleting = false
     @State private var confirming = false
+    @Environment(\.openURL) private var openURL
     private var b: Board { radio.board }
 
     var body: some View {
@@ -54,6 +57,7 @@ struct ConnectView: View {
                 Button(radio.recording ? "Save" : "Record") { radio.toggle() }.disabled(radio.demo)
             }.buttonStyle(QuietButton(fill:true))
             Button("Set up a device",action:setUp).buttonStyle(QuietButton(wide:true))
+            if pass.on { season }
             if account.signedIn {
                 HStack {
                     Text((account.testCode == nil ? "" : "Test account: ")+(account.session?.email ?? "Signed in")).font(.text(14)).foregroundColor(Palette.muted).lineLimit(1)
@@ -72,6 +76,28 @@ struct ConnectView: View {
             if !radio.note.isEmpty { Text(radio.note).font(.text(14)) }
             Text("Apex \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""), \(radio.diagnostics)")
                 .font(.text(13)).foregroundColor(Palette.muted)
+        }
+    }
+
+    @ViewBuilder private var season: some View {
+        Panel {
+            Text(pass.active ? "Season pass active" : radio.races.left == 1 ? "1 free race left" : "\(radio.races.left) free races left").font(.text(17,.bold))
+            if pass.active {
+                Button("Manage in your Apple Account") {
+                    if let url = URL(string:"https://apps.apple.com/account/subscriptions") { openURL(url) }
+                }.buttonStyle(LinkButton())
+            } else {
+                Button("See the season pass",action:offer).buttonStyle(QuietButton(wide:true))
+            }
+            #if DEBUG
+            if pass.testing {
+                Button("Test build: start over with 3 free races") {
+                    radio.setFreeRaces(FreeRaces())
+                    UserDefaults.standard.removeObject(forKey:"pass.offered")
+                    Task { await pass.endTestPass() }
+                }.buttonStyle(LinkButton())
+            }
+            #endif
         }
     }
 

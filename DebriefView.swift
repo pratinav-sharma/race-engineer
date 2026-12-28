@@ -4,6 +4,9 @@ struct DebriefView: View {
     let report: Debrief
     let demo: Bool
     var synced = false
+    var free: Int?
+    var prices: PassPrices?
+    var offer: () -> Void = {}
 
     private func gain(_ value: Int) -> String {
         if value == 0 { return "Held" }
@@ -31,6 +34,7 @@ struct DebriefView: View {
                 }.accessibilityElement(children:.combine)
                 Text(demo ? "From the demo. Your last race is still saved." : synced ? "Saves to your account after the race." : "Saved on this iPhone.")
                     .font(.text(13)).foregroundColor(Palette.muted)
+                if let free, free < FreeRaces.limit { FreeRacePanel(left:free,prices:prices,offer:offer) }
                 if report.laps.count > 1 {
                     Panel {
                         SectionLabel("Position by lap")

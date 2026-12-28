@@ -16,6 +16,22 @@ The first launch asks which device you play on and shows the exact settings to e
 
 Player accounts are built but not live yet. When you run from Xcode, sign in with any email and the code 123456 to try them. See [ACCOUNTS.md](ACCOUNTS.md).
 
+## Free races and the season pass
+
+Players get 3 free races with everything unlocked, then a season pass at $19.99 a year or $2.99 a month.
+
+- **What counts:** a race, once Apex has covered half of its laps. The demo, practice, qualifying and failed connections never count, and reconnecting to the same race doesn't count twice.
+- **Never mid-race:** a race that uses the last free one runs to its end. The next live session shows **Free races done**. Debriefs and the demo stay free.
+- **Reinstalling** doesn't reset the count, because it is kept in the iPhone's Keychain. A different iPhone starts with 3.
+
+`ApexPassOn` in Info.plist is the switch, and it is off. With it off, a release build has no limit. A build run from Xcode uses a stand-in for the App Store: the same screens and rules, and nothing is charged. **Test build: start over with 3 free races** on the connection page resets it.
+
+To sell it for real:
+
+1. Create two auto-renewing subscriptions in one group in App Store Connect, with the IDs `dev.pratinav.ApexRadio.pass.yearly` and `dev.pratinav.ApexRadio.pass.monthly`. The app shows whatever prices are set there.
+2. Put the privacy policy address in `ApexPrivacyURL`. The Privacy button is hidden until then, and Apple requires it.
+3. Turn on `ApexPassOn` and test a purchase, a renewal and Restore purchases with an Apple sandbox account. This path has not been run yet.
+
 ## Try the new features in 58 seconds
 
 1. Turn on **Hands-free race radio**, grant permissions and select **Run strategy demo** from the connection page. Six simulated laps run through the real decoder. The longer fourth lap begins about 18 seconds in.

@@ -14,11 +14,13 @@ struct Dashboard: View {
         }
     }
 
-    private enum Stage { case setup, connection, race }
+    private enum Stage { case setup, connection, race, offer }
 
     @ObservedObject var radio: Radio
     @StateObject private var account = AccountStore()
     @StateObject private var sync = AccountSync()
+    @StateObject private var pass = PassStore()
+    @AppStorage("pass.offered") private var offered = false
     @AppStorage("setup.address") private var savedAddress = ""
     @State private var tab = Tab.race
     @State private var stage = Stage.setup
@@ -35,13 +37,15 @@ struct Dashboard: View {
             ZStack {
                 switch stage {
                 case .setup:
-                    OnboardingView(radio:radio,account:account,start:setupStart) { show(.race) }
+                    OnboardingView(radio:radio,account:account,free:pass.required ? radio.races.left : nil,start:setupStart) { show(.race) }
                         .transition(leave)
                 case .connection:
-                    ConnectView(radio:radio,account:account,setUp:{ setupStart = account.available && !account.signedIn ? nil : .device; show(.setup) },
+                    ConnectView(radio:radio,account:account,pass:pass,offer:{ show(.offer) },setUp:{ setupStart = account.available && !account.signedIn ? nil : .device; show(.setup) },
                                 leave:{ sync.release(radio); account.signOut() },
                                 close:{ show(.race) })
                         .transition(rise)
+                case .offer:
+                    OfferView(pass:pass) { show(.race) }.transition(rise)
                 case .race:
                     VStack(spacing:0) {
                         ZStack { page.id(tab).transition(Motion.page(forward:forward,still:still)) }
@@ -52,7 +56,7 @@ struct Dashboard: View {
             }.frame(maxWidth:.infinity,maxHeight:.infinity)
         }
         .background(Palette.carbon.ignoresSafeArea())
-        .preferredColorScheme(stage == .race && tab == .race && radio.call.kind.light ? .light : .dark)
+        .preferredColorScheme(stage == .race && tab == .race && !radio.locked && radio.call.kind.light ? .light : .dark)
         .onAppear { sync.start(radio); if radio.demo { stage = .race } }
         .onChange(of:radio.board.connected) { connected in
             guard connected, !radio.demo else { return }
@@ -60,11 +64,21 @@ struct Dashboard: View {
             if stage == .connection { show(.race) }
         }
         .onChange(of:radio.demo) { running in if running { tab = .race; show(.race) } }
-        .onChange(of:phase) { value in if value == .active { save() } }
+        .onChange(of:phase) { value in if value == .active { save(); Task { await pass.check() } } }
         .onChange(of:account.signedIn) { signedIn in if signedIn { save() } }
         .onChange(of:radio.report.finished) { finished in if finished { save() } }
         .onChange(of:radio.settings) { settings in if sync.changed(settings) { save() } }
         .task { save() }
+        .task {
+            await pass.start()
+            radio.passRequired = pass.required
+        }
+        .onChange(of:pass.required) { radio.passRequired = $0 }
+        .onChange(of:pass.active) { active in
+            guard active, stage == .offer else { return }
+            Haptics.success()
+            show(.race)
+        }
     }
 
     private func save() {
@@ -84,6 +98,13 @@ struct Dashboard: View {
     }
     private func select(_ next: Tab) {
         guard next != tab else { return }
+        // Offered once by itself, after the player has read their last free debrief.
+        if tab == .debrief, pass.required, radio.races.left == 0, !radio.demo, !offered {
+            offered = true
+            tab = next
+            show(.offer)
+            return
+        }
         forward = (Tab.allCases.firstIndex(of:next) ?? 0) > (Tab.allCases.firstIndex(of:tab) ?? 0)
         // The outgoing page needs the new direction before the change starts.
         DispatchQueue.main.async {
@@ -93,10 +114,14 @@ struct Dashboard: View {
 
     @ViewBuilder private var page: some View {
         switch tab {
+        case .race where radio.locked, .strategy where radio.locked:
+            FreeRacesDone(prices:pass.prices,offer:{ show(.offer) },debriefs:{ select(.debrief) },
+                          demo:{ radio.start(simulated:true,strategy:true) })
         case .race: RaceView(radio:radio,open:select,connect:{ show(.connection) })
         case .strategy: StrategyView(radio:radio)
         case .radio: RadioView(radio:radio)
-        case .debrief: DebriefView(report:radio.report,demo:radio.demo,synced:account.signedIn)
+        case .debrief: DebriefView(report:radio.report,demo:radio.demo,synced:account.signedIn,
+                                    free:pass.required && !radio.demo ? radio.races.left : nil,prices:pass.prices,offer:{ show(.offer) })
         }
     }
 
