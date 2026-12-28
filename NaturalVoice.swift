@@ -13,7 +13,10 @@ protocol LineRenderer: AnyObject, Sendable {
 struct NaturalSpeaker: Identifiable, Equatable {
     let id: String
     let name: String
-    static let all = [NaturalSpeaker(id: "en_gb_Hugh", name: "Hugh")]
+    // British men from Phonon's catalog. The first is the default.
+    static let all = ["Hugh", "Edwin", "Teddy", "Alfie", "Spencer", "Toby"].map {
+        NaturalSpeaker(id: "en_gb_" + $0, name: $0)
+    }
 }
 
 enum Spoken {

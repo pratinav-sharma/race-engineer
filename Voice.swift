@@ -189,7 +189,7 @@ struct VoiceSettings: View {
                     Picker("Voice", selection: choice) {
                         ForEach(NaturalSpeaker.all) { Text($0.name).tag($0.id) }
                         Text("iPhone voice").tag("")
-                    }.pickerStyle(.segmented)
+                    }.pickerStyle(.menu)
                 }
                 if natural.state == .unsupported || voice.useNatural {
                     Text(status).font(.subheadline)
