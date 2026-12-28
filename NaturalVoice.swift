@@ -16,8 +16,8 @@ struct NaturalSpeaker: Identifiable, Equatable {
     let name: String
     let style: String
     // British men from Phonon's catalog. The first is the default.
-    static let all = [("Hugh", "Soft and close"), ("Edwin", "Efficient and firm"), ("Teddy", ""),
-                      ("Alfie", ""), ("Spencer", ""), ("Toby", "")].map {
+    static let all = [("Hugh", "Soft and close"), ("Edwin", "Efficient and firm"), ("Teddy", "Sparky and quick"),
+                      ("Alfie", "Punchy and crisp"), ("Spencer", "Light and patient"), ("Toby", "Sparky and direct")].map {
         NaturalSpeaker(id: "en_gb_" + $0.0, name: $0.0, style: $0.1)
     }
 }
