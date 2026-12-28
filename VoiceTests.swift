@@ -6,11 +6,15 @@ private final class FakeRenderer: LineRenderer, @unchecked Sendable {
     var fails = false
     private(set) var lines: [String] = []
     func prepare(_ progress: @escaping @Sendable (Double) -> Void) async throws { progress(1) }
-    @MainActor func render(_ line: String, voice: String) async throws -> Data {
+    var stalls = false
+    // Sends two samples: the length of the line, then a zero.
+    @MainActor func stream(_ line: String, voice: String, _ audio: @escaping @MainActor ([Float]) -> Void) async throws {
         lines.append(line)
         if fails { throw CancellationError() }
         try await Task.sleep(nanoseconds: UInt64(delay * 1e9))
-        return Data(line.utf8)
+        audio([Float(line.count)])
+        if stalls { try await Task.sleep(nanoseconds: 2_000_000_000) }
+        audio([0])
     }
 }
 
@@ -56,8 +60,12 @@ private final class FakeRenderer: LineRenderer, @unchecked Sendable {
         let name = "VoiceTests-" + UUID().uuidString
         let store = UserDefaults(suiteName: name)!
         defer { store.removePersistentDomain(forName: name) }
-        func answer(_ voice: NaturalVoice, _ line: String) async -> Data? {
-            await withCheckedContinuation { next in voice.render(line, within: 0.2) { next.resume(returning: $0) } }
+        // Nil when the iPhone voice has to say the line.
+        func answer(_ voice: NaturalVoice, _ line: String) async -> [Float]? {
+            var heard: [Float] = []
+            return await withCheckedContinuation { next in
+                voice.stream(line, startLimit: 0.2, endLimit: 0.4, audio: { heard += $0 }) { next.resume(returning: $0 ? heard : nil) }
+            }
         }
         func settle(_ done: () -> Bool) async throws {
             for _ in 0..<100 where !done() { try await Task.sleep(nanoseconds: 20_000_000) }
@@ -78,21 +86,26 @@ private final class FakeRenderer: LineRenderer, @unchecked Sendable {
         try await Task.sleep(nanoseconds: 50_000_000)
 
         // Fixed calls are ready ahead and answer at once.
-        var instant: Data?
-        voice.render("Red flag.") { instant = $0 }
-        precondition(instant == Data("Red flag.".utf8) && fake.lines.count == 1)
+        var instant: [Float] = []
+        var whole = false
+        voice.stream("Red flag.", audio: { instant += $0 }) { whole = $0 }
+        precondition(whole && instant == [9,0] && fake.lines.count == 1)
         let live = await answer(voice, "Lap 14, P5.")
-        precondition(live == Data("Lap 14, P 5.".utf8))
+        precondition(live == [12,0] && fake.lines.last == "Lap 14, P 5.")
 
-        // Slow or failed speech falls back once, so a call is never lost or doubled.
+        // Slow, stalled or failed speech falls back exactly once, so a call is never lost.
         fake.delay = 0.5
-        var answers = [Data?]()
-        voice.render("Lap 15.", within: 0.1) { answers.append($0) }
+        var ends: [Bool] = []
+        voice.stream("Lap 15.", startLimit: 0.1, audio: { _ in preconditionFailure() }) { ends.append($0) }
         try await Task.sleep(nanoseconds: 800_000_000)
-        precondition(answers.count == 1 && answers[0] == nil)
+        precondition(ends == [false])
         fake.delay = 0
+        fake.stalls = true
+        let stalled = await answer(voice, "Lap 16.")
+        precondition(stalled == nil)
+        fake.stalls = false
         fake.fails = true
-        let failed = await answer(voice, "Lap 16.")
+        let failed = await answer(voice, "Lap 17.")
         precondition(failed == nil)
     }
 }

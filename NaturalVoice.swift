@@ -2,12 +2,13 @@ import AVFoundation
 import Network
 import SwiftUI
 
-// Turns one radio line into WAV audio. Any other speech engine, on the iPhone or
+// Turns one radio line into sound, handed over in short pieces as it is made. Any other speech engine, on the iPhone or
 // on a server, can replace the current one by adopting this.
 protocol LineRenderer: AnyObject, Sendable {
     // Gets the voice onto the iPhone if needed and loads it. Progress runs from 0 to 1.
     func prepare(_ progress: @escaping @Sendable (Double) -> Void) async throws
-    func render(_ line: String, voice: String) async throws -> Data
+    // Mono samples at NaturalVoice.sampleRate.
+    func stream(_ line: String, voice: String, _ audio: @escaping @MainActor ([Float]) -> Void) async throws
 }
 
 struct NaturalSpeaker: Identifiable, Equatable {
@@ -38,8 +39,10 @@ enum Spoken {
 final class NaturalVoice: ObservableObject {
     enum State: Equatable { case unsupported, waiting, downloading(Double), loading, ready, failed }
 
-    // A call that takes longer than this is spoken by the iPhone voice instead.
-    static let deadline = 1.5
+    static let sampleRate = 24_000.0
+    // The iPhone voice takes over a call that hasn't started, or finished being made, by then.
+    static let startLimit = 1.5
+    static let endLimit = 8.0
     static let downloadMB = 171
     private static let installedKey = "naturalVoiceInstalled"
 
@@ -55,7 +58,8 @@ final class NaturalVoice: ObservableObject {
     private let renderer: LineRenderer?
     private let store: UserDefaults
     private let fixedLines: [String]
-    private var clips: [String:Data] = [:]
+    private var clips: [String:[Float]] = [:]
+    private var current: Task<Void,Never>?
     private var warming: Task<Void,Never>?
     private var monitor: NWPathMonitor?
 
@@ -114,31 +118,120 @@ final class NaturalVoice: ObservableObject {
         let voice = speaker
         warming = Task { @MainActor [weak self] in
             for line in self?.fixedLines ?? [] {
-                guard !Task.isCancelled else { return }
-                let clip = try? await renderer.render(Spoken.text(line), voice: voice)
+                var clip: [Float] = []
+                do { try await renderer.stream(Spoken.text(line), voice: voice) { clip += $0 } } catch { continue }
                 guard !Task.isCancelled else { return }
                 self?.clips[line] = clip
             }
         }
     }
 
-    // Calls back exactly once on the main thread. Nil means use the iPhone voice.
-    func render(_ line: String, within limit: Double = deadline, _ done: @escaping (Data?) -> Void) {
-        guard isReady, let renderer else { done(nil); return }
-        if let clip = clips[line] { done(clip); return }
+    func cancel() {
+        current?.cancel()
+        current = nil
+    }
+
+    // Everything happens on the main thread. After the pieces of audio, `end` is called
+    // exactly once. False means the line is incomplete and the iPhone voice should say it.
+    func stream(_ line: String, startLimit: Double = startLimit, endLimit: Double = endLimit,
+                audio: @escaping ([Float]) -> Void, end: @escaping (Bool) -> Void) {
+        cancel()
+        guard isReady, let renderer else { end(false); return }
+        if let clip = clips[line] { audio(clip); end(true); return }
         let voice = speaker
-        var answered = false
-        let answer: (Data?) -> Void = { data in
-            guard !answered else { return }
-            answered = true
-            done(data)
+        var started = false, ended = false
+        let finish: (Bool) -> Void = { whole in
+            guard !ended else { return }
+            ended = true
+            end(whole)
         }
         let task = Task { @MainActor in
-            answer(try? await renderer.render(Spoken.text(line), voice: voice))
+            do {
+                try await renderer.stream(Spoken.text(line), voice: voice) { samples in
+                    guard !ended, !samples.isEmpty else { return }
+                    started = true
+                    audio(samples)
+                }
+                finish(started && !Task.isCancelled)
+            } catch { finish(false) }
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + limit) {
-            task.cancel()
-            answer(nil)
+        current = task
+        DispatchQueue.main.asyncAfter(deadline: .now() + startLimit) {
+            if !started { finish(false); task.cancel() }
         }
+        DispatchQueue.main.asyncAfter(deadline: .now() + endLimit) {
+            if !ended { finish(false); task.cancel() }
+        }
+    }
+}
+
+// Plays one line while the rest of it is still being made. Main thread only.
+final class LinePlayer {
+    private let engine = AVAudioEngine()
+    private let node = AVAudioPlayerNode()
+    private let format = AVAudioFormat(standardFormatWithSampleRate: NaturalVoice.sampleRate, channels: 1)!
+    private let done: (Bool) -> Void
+    private var watcher: NSObjectProtocol?
+    private var queued = 0
+    private var waiting = 0
+    private var complete = false
+    private var over = false
+
+    // `done` is called once, with false if playback was cut off, for example by a headphone change.
+    init(_ done: @escaping (Bool) -> Void) {
+        self.done = done
+        engine.attach(node)
+        engine.connect(node, to: engine.mainMixerNode, format: format)
+    }
+
+    func add(_ samples: [Float]) {
+        guard !over, !samples.isEmpty,
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)) else { return }
+        buffer.frameLength = AVAudioFrameCount(samples.count)
+        samples.withUnsafeBufferPointer { buffer.floatChannelData![0].update(from: $0.baseAddress!, count: samples.count) }
+        queued += samples.count
+        waiting += 1
+        node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { [weak self] _ in
+            DispatchQueue.main.async {
+                guard let self, !self.over else { return }
+                self.waiting -= 1
+                if self.complete && self.waiting == 0 { self.close(true) }
+            }
+        }
+        // Hold back a quarter of a second, so an uneven start doesn't cause a gap.
+        if Double(queued) >= NaturalVoice.sampleRate/4 { play() }
+    }
+
+    func finish() {
+        guard !over else { return }
+        complete = true
+        if waiting == 0 { close(queued > 0) } else { play() }
+    }
+
+    func stop() {
+        guard !over else { return }
+        over = true
+        if let watcher { NotificationCenter.default.removeObserver(watcher) }
+        node.stop()
+        engine.stop()
+    }
+
+    private func play() {
+        guard !over, !engine.isRunning else { return }
+        do { try engine.start() } catch {
+            // Report later, never from inside the caller's own call.
+            DispatchQueue.main.async { [weak self] in self?.close(false) }
+            return
+        }
+        watcher = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            self?.close(false)
+        }
+        node.play()
+    }
+
+    private func close(_ whole: Bool) {
+        guard !over else { return }
+        stop()
+        done(whole)
     }
 }

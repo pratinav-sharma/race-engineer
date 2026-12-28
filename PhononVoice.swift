@@ -11,9 +11,11 @@ final class PhononVoice: LineRenderer {
         try await engine.initialize { progress($0.fractionCompleted) }
     }
 
-    func render(_ line: String, voice: String) async throws -> Data {
-        // A fixed seed makes a line sound the same every time.
-        try await engine.synthesize(text: line, voice: voice, seed: 7)
+    func stream(_ line: String, voice: String, _ audio: @escaping @MainActor ([Float]) -> Void) async throws {
+        // A fixed seed makes a line sound the same every time. Cancelling the task stops the engine.
+        for try await frame in try await engine.synthesizeStreaming(text: line, voice: voice, seed: 7) {
+            await audio(frame.samples)
+        }
     }
 }
 

@@ -36,7 +36,7 @@ final class EngineerVoice: ObservableObject {
     }
     let natural: NaturalVoice
     // Speech being prepared counts as speaking, or the microphone would hear the start of it.
-    private var rendering = false
+    private var line: LinePlayer?
     private var generation = 0
     @Published private(set) var voices: [AVSpeechSynthesisVoice] = []
     @Published private(set) var packStatus = ""
@@ -51,7 +51,7 @@ final class EngineerVoice: ObservableObject {
 
     func start() { if useNatural { natural.start() } }
 
-    var isSpeaking: Bool { rendering || synth.isSpeaking || playing?.isPlaying == true }
+    var isSpeaking: Bool { line != nil || synth.isSpeaking || playing?.isPlaying == true }
     var current: AVSpeechSynthesisVoice? {
         voices.first { $0.identifier == selected } ?? voices.first ?? AVSpeechSynthesisVoice(language: "en-GB")
     }
@@ -108,8 +108,7 @@ final class EngineerVoice: ObservableObject {
     }
 
     func stop() {
-        generation += 1
-        rendering = false
+        stopLine()
         playing?.stop()
         playing = nil
         synth.stopSpeaking(at: .immediate)
@@ -117,18 +116,26 @@ final class EngineerVoice: ObservableObject {
 
     func speak(_ message: String) throws {
         guard useNatural && natural.isReady else { speakWithPhone(message); return }
-        generation += 1
+        stopLine()
         let current = generation
-        rendering = true
-        natural.render(message) { [weak self] data in
+        let finished: (Bool) -> Void = { [weak self] whole in
             guard let self, self.generation == current else { return }
-            self.rendering = false
-            if let data, let clip = try? AVAudioPlayer(data: data), clip.play() {
-                self.playing = clip
-            } else {
-                self.speakWithPhone(message)
-            }
+            self.stopLine()
+            // Repeat the whole call rather than leave half an instruction.
+            if !whole { self.speakWithPhone(message) }
         }
+        let player = LinePlayer(finished)
+        line = player
+        natural.stream(message, audio: { player.add($0) }) { whole in
+            if whole { player.finish() } else { finished(false) }
+        }
+    }
+
+    private func stopLine() {
+        generation += 1
+        natural.cancel()
+        line?.stop()
+        line = nil
     }
 
     private func speakWithPhone(_ message: String) {
@@ -205,7 +212,7 @@ struct VoiceSettings: View {
                         Button("Refresh voices") { voice.refresh() }
                     }
                 }.buttonStyle(.bordered)
-            }.padding(.top, 8)
+            }.frame(maxWidth: .infinity, alignment: .leading).padding(.top, 8)
         } label: {
             Label("Engineer voice", systemImage: "waveform")
         }
