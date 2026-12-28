@@ -28,15 +28,30 @@ final class EngineerVoice: ObservableObject {
             refreshPack()
         }
     }
+    @Published var useNatural = UserDefaults.standard.object(forKey: "naturalVoice") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(useNatural, forKey: "naturalVoice")
+            if useNatural { natural.start() }
+        }
+    }
+    let natural: NaturalVoice
+    // Speech being prepared counts as speaking, or the microphone would hear the start of it.
+    private var rendering = false
+    private var generation = 0
     @Published private(set) var voices: [AVSpeechSynthesisVoice] = []
     @Published private(set) var packStatus = ""
     private let synth = AVSpeechSynthesizer()
     private var playing: AVAudioPlayer?
     private var players: [String:AVAudioPlayer] = [:]
 
-    init() { refresh() }
+    init(renderer: LineRenderer? = nil) {
+        natural = NaturalVoice(renderer: renderer, fixedLines: Self.clips.keys.sorted())
+        refresh()
+    }
 
-    var isSpeaking: Bool { synth.isSpeaking || playing?.isPlaying == true }
+    func start() { if useNatural { natural.start() } }
+
+    var isSpeaking: Bool { rendering || synth.isSpeaking || playing?.isPlaying == true }
     var current: AVSpeechSynthesisVoice? {
         voices.first { $0.identifier == selected } ?? voices.first ?? AVSpeechSynthesisVoice(language: "en-GB")
     }
@@ -93,12 +108,30 @@ final class EngineerVoice: ObservableObject {
     }
 
     func stop() {
+        generation += 1
+        rendering = false
         playing?.stop()
         playing = nil
         synth.stopSpeaking(at: .immediate)
     }
 
     func speak(_ message: String) throws {
+        guard useNatural && natural.isReady else { speakWithPhone(message); return }
+        generation += 1
+        let current = generation
+        rendering = true
+        natural.render(message) { [weak self] data in
+            guard let self, self.generation == current else { return }
+            self.rendering = false
+            if let data, let clip = try? AVAudioPlayer(data: data), clip.play() {
+                self.playing = clip
+            } else {
+                self.speakWithPhone(message)
+            }
+        }
+    }
+
+    private func speakWithPhone(_ message: String) {
         if usePack, let clip = players[message] {
             clip.currentTime = 0
             if clip.play() {
@@ -114,34 +147,63 @@ final class EngineerVoice: ObservableObject {
 
 struct VoiceSettings: View {
     @ObservedObject var voice: EngineerVoice
+    @ObservedObject private var natural: NaturalVoice
     let preview: () -> Void
     @Environment(\.scenePhase) private var phase
+
+    init(voice: EngineerVoice, preview: @escaping () -> Void) {
+        self.voice = voice
+        natural = voice.natural
+        self.preview = preview
+    }
 
     private func label(_ item: AVSpeechSynthesisVoice) -> String {
         let quality = item.quality == .premium ? "Premium" : item.quality == .enhanced ? "Enhanced" : "Standard"
         return "\(item.name) · \(item.language) · \(quality)"
     }
 
+    // One picker for every voice. The empty tag is the iPhone's own.
+    private var choice: Binding<String> {
+        Binding(get: { voice.useNatural && natural.state != .unsupported ? natural.speaker : "" },
+                set: { id in
+                    if !id.isEmpty { natural.speaker = id }
+                    voice.useNatural = !id.isEmpty
+                })
+    }
+
+    private var status: String {
+        switch natural.state {
+        case .unsupported: return "Natural voices need iOS 18 or later."
+        case .waiting: return "Downloads on Wi-Fi, \(NaturalVoice.downloadMB) MB. The iPhone voice speaks until then."
+        case .downloading(let value): return "Downloading, \(Int(value*100)) percent. The iPhone voice speaks until then."
+        case .loading: return "Getting the voice ready. The first time can take a minute."
+        case .ready: return "Ready. Works without internet."
+        case .failed: return "The voice could not be loaded. The iPhone voice is speaking."
+        }
+    }
+
     var body: some View {
         DisclosureGroup {
             VStack(alignment: .leading, spacing: 10) {
-                Picker("iPhone voice", selection: $voice.selected) {
-                    Text("Automatic").tag("")
-                    ForEach(voice.voices, id: \.identifier) { item in
-                        Text(label(item)).tag(item.identifier)
-                    }
-                }.pickerStyle(.menu)
-                Text(voice.current.map(label) ?? "System voice")
-                    .font(.caption).foregroundStyle(.secondary)
-                Toggle("Use offline voice pack", isOn: $voice.usePack)
-                if voice.usePack {
-                    Text(voice.packStatus).font(.subheadline)
-                    Text("Put matching MP3s in Files → On My iPhone → Apex → VoicePack. Your iPhone voice handles missing clips and live numbers.")
-                        .font(.caption).foregroundStyle(.secondary)
+                if natural.state != .unsupported {
+                    Picker("Voice", selection: choice) {
+                        ForEach(NaturalSpeaker.all) { Text($0.name).tag($0.id) }
+                        Text("iPhone voice").tag("")
+                    }.pickerStyle(.segmented)
                 }
+                if natural.state == .unsupported || voice.useNatural {
+                    Text(status).font(.subheadline)
+                }
+                if voice.useNatural && (natural.state == .waiting || natural.state == .failed) {
+                    Button(natural.state == .failed ? "Try again" : "Download now") { natural.load() }
+                        .buttonStyle(.bordered)
+                }
+                if natural.state == .unsupported || !voice.useNatural { phoneVoice }
                 HStack {
                     Button("Radio check", action: preview)
-                    Button("Refresh voices") { voice.refresh() }
+                    if natural.state == .unsupported || !voice.useNatural {
+                        Button("Refresh voices") { voice.refresh() }
+                    }
                 }.buttonStyle(.bordered)
             }.padding(.top, 8)
         } label: {
@@ -152,5 +214,22 @@ struct VoiceSettings: View {
             if value == .active { voice.refresh() }
         }
         #endif
+    }
+
+    @ViewBuilder private var phoneVoice: some View {
+        Picker("iPhone voice", selection: $voice.selected) {
+            Text("Automatic").tag("")
+            ForEach(voice.voices, id: \.identifier) { item in
+                Text(label(item)).tag(item.identifier)
+            }
+        }.pickerStyle(.menu)
+        Text(voice.current.map(label) ?? "System voice")
+            .font(.caption).foregroundStyle(.secondary)
+        Toggle("Use offline voice pack", isOn: $voice.usePack)
+        if voice.usePack {
+            Text(voice.packStatus).font(.subheadline)
+            Text("Put matching MP3s in Files → On My iPhone → Apex → VoicePack. Your iPhone voice handles missing clips and live numbers.")
+                .font(.caption).foregroundStyle(.secondary)
+        }
     }
 }

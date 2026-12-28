@@ -33,7 +33,7 @@ final class Radio: ObservableObject {
     @Published var muted = false { didSet { if muted { silence() } } }
     @Published var recording = false
     @Published var note = ""
-    let voice = EngineerVoice()
+    let voice = EngineerVoice(renderer: naturalRenderer())
     var listener: NWListener?
     var peers = [ObjectIdentifier:NWConnection]()
     var race = Race()
@@ -709,12 +709,14 @@ final class Radio: ObservableObject {
         WindowGroup {
             Dashboard(radio: radio)
                 .onAppear {
+                    radio.voice.start()
                     guard radio.timer == nil else { return }
                     let rehearsal = ProcessInfo.processInfo.arguments.contains("--strategy-demo")
                     radio.start(simulated:rehearsal,strategy:rehearsal)
                 }
                 .onChange(of: phase) { value in
                     if value == .background { radio.handsFree = false; radio.stop() }
+                    if value == .active { radio.voice.start() }
                     if value == .active && radio.timer == nil { radio.start() }
                 }
         }
