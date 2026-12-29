@@ -8,3 +8,4 @@ __pycache__/
 .env*
 *.p12
 *.mobileprovision
+Apex.xcodeproj/project.xcworkspace/
