@@ -46,6 +46,9 @@ struct RadioView: View {
                     Button("Safety car") { radio.askStrategy(.safetyCar) }.buttonStyle(QuietButton(fill:true))
                     Button("Rival tires") { radio.askStrategy(.rivals) }.buttonStyle(QuietButton(fill:true))
                 }.disabled(!b.connected || radio.locked)
+                if !radio.strategyStatus.isEmpty {
+                    Text(radio.strategyStatus).font(.text(14)).foregroundColor(Palette.muted)
+                }
             }
             VStack(alignment:.leading,spacing:8) {
                 SectionLabel("Recent calls")

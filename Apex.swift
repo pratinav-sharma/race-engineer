@@ -765,7 +765,9 @@ final class Radio: ObservableObject {
     }
     // What the race screen shows. Speech keeps its own timing and cooldowns.
     private func updateCall(_ time: Double) {
-        let next = callTracker.observe(board,situation:situation(at:time),advice:advice,pit:pitAssessment,
+        // An answer to a question must not take a standing box order off the race screen.
+        let order = tacticalCalls && !locked ? rivals.standing(race) : nil
+        let next = callTracker.observe(board,situation:situation(at:time),advice:order ?? advice,pit:pitAssessment,
                                        forecast:tireForecast,tactics:tacticalCalls,demo:demo,at:time)
         if call != next { call = next }
     }
