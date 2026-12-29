@@ -77,7 +77,8 @@ struct CallTracker {
         }
         if b.paused { return RaceCall(.paused,"Paused","Paused","Paused or spectating.") }
         if b.caution == 3 { return RaceCall(.hold,"Formation","Formation lap","Calls start when the race does.") }
-        if b.caution != 0, !b.inPit, tactics, let live = situation?.safetyCar {
+        // With proactive tactics off, only an answer the driver asked for shows.
+        if b.caution != 0, !b.inPit, let live = tactics ? situation?.safetyCar : advice {
             let tag = b.caution == 2 ? "Virtual SC" : "Safety car"
             return RaceCall(live.move == .box ? .box : .caution,tag,live.call,live.reason)
         }
@@ -89,6 +90,7 @@ struct CallTracker {
         }
         if b.inPit { return RaceCall(.pitLane,"Pit lane","In the pits","Reassess on exit.") }
         if let alert { return alert.call }
+        if let advice, RaceCall(advice).kind == .box { return RaceCall(advice) }
         if b.racing, b.stopLap > 0, b.stopLap == b.lapNumber { return stop(pit) }
         if let advice { return RaceCall(advice) }
         if max(b.wingLeft,b.wingRight) >= 10 {

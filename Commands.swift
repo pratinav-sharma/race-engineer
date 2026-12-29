@@ -86,6 +86,11 @@ enum RadioIntent: Equatable {
         case "overtake", "overtake mode", "can i use overtake", "can i use overtake mode",
              "do i have overtake", "do i have overtake mode", "is overtake available",
              "is overtake mode available": return .ask(.overtake)
+        case "what tires is he on", "what tyres is he on", "what tires are they on", "what tyres are they on",
+             "what tires is the car ahead on", "what tyres is the car ahead on",
+             "what tires is the car behind on", "what tyres is the car behind on",
+             "rival tires", "rival tyres", "how old are his tires", "how old are his tyres":
+            return .strategy(.rivals,phrase)
         case "safety car plan", "what if there s a safety car", "what if there is a safety car",
              "what if we get a safety car": return .strategy(.safetyCar,phrase)
         case "undercut", "under cut", "can we undercut", "can we undercut him", "what about the undercut":
@@ -204,7 +209,7 @@ final class Commands {
             req.requiresOnDeviceRecognition = true
             req.shouldReportPartialResults = true
             req.contextualStrings = Question.allCases.map { $0.title } +
-                ["Am I catching him", "Is the car behind closing", "Should I push", "What if there's a safety car", "Should we box", "Protect position"]
+                ["Am I catching him", "Is the car behind closing", "Should I push", "What if there's a safety car", "Should we box", "What tires is he on", "Protect position"]
             input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in req.append(buffer) }
             tapped = true
             engine.prepare()

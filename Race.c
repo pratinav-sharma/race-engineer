@@ -107,7 +107,7 @@ static int laps(Race *r,const uint8_t *p,int index,double now){
         Car *car=&r->field[j];
         unsigned last=u32(other);
         car->position=other[32]; car->lap=other[33]; car->pit=other[34]; car->stops=other[35];
-        car->active=other[45]==2; car->gap=gapMS(other); car->distance=real32(other+24);
+        car->active=other[45]==2; car->gap=gapMS(other); car->penalties=other[41]+other[42]; car->distance=real32(other+24);
         car->lastMS=last>0&&last<3600000?(int)last:0;
         if(other[45]!=2||r->pos<1||r->pos>cars)continue;
         // Only compare active rivals on the same lap and outside pit lane.
@@ -141,6 +141,8 @@ static int laps(Race *r,const uint8_t *p,int index,double now){
     if(rears!=1)r->behindCar=r->behind=0;
     // Freeze only the pre-stop target. A new target can arrive while still in pit lane.
     if(!pit&&(r->pit||(prev>0&&a[35]>r->stops)))r->blocked=r->ideal?r->ideal:-1;
+    // A flashback to before the stop means it is still to come.
+    if(a[35]<r->stops)r->blocked=0;
     updatePlan(r);
     r->stops=a[35];
     if(r->lap<prev){
@@ -456,6 +458,10 @@ int strategyPacket(int tick,int id,uint8_t *p,int cap){
             rear[32]=(uint8_t)(pos+1+i);rear[33]=(uint8_t)lap;rear[45]=2;
             put32(rear+14,gaps[i]);
         }
+        // The car behind stops on lap two, close enough to threaten an undercut.
+        if(tick<100)put32(front-57+14,2000);
+        if(tick>=80&&tick<100)front[34-57]=1;
+        if(tick>=90)front[35-57]=1;
         if(tick>=550)a[45]=3;
     }else if(id==7){
         a[27]=(uint8_t)(lap-1);

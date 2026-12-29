@@ -140,6 +140,10 @@ int main(void){
     check(carAt(&garage,4).compound==16&&carAt(&garage,4).age==9&&!carAt(&garage,24).position);
     check(carAt(&garage,1).position==7&&carAt(&garage,1).gap==1232&&carAt(&garage,1).active);
     check(garage.trackLength==5000&&garage.trackId==7);
+    // Flash back to before a stop and the old target counts again.
+    garage.blocked=12;garage.stops=1;
+    n=demoPacket(3,2,p,sizeof p);
+    check(feed(&garage,p,n,1.3)>0&&!garage.stops&&!garage.blocked);
     if(!failures)puts("Regression tests passed.");
     return failures?1:0;
 }

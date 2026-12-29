@@ -45,6 +45,8 @@ import FoundationNetworking
         var red = stopping; red.red = true
         precondition(show(&t,red,advice:attack,at:7).kind == .redFlag)
         precondition(show(&t,board(),advice:attack,at:8).kind == .attack)
+        let order = Advice(.box,"Box next lap for hards.","Reason.")
+        precondition(show(&t,board { $0.stopLap = 11 },advice:order,at:8.5).headline == "Box next lap for hards")
         let next = board { $0.stopLap = 11; $0.lastStopLap = 12 }
         precondition(show(&t,next,at:9).headline == "Planned stop next lap")
 
@@ -56,6 +58,7 @@ import FoundationNetworking
         s.safetyCar = Advice(.box,"Box this lap for hards.","Reason.")
         precondition(show(&t,yellow,s,at:11).kind == .box)
         precondition(show(&t,yellow,s,tactics:false,at:11).kind == .caution)
+        precondition(show(&t,yellow,s,advice:s.safetyCar,tactics:false,at:11).kind == .box)
         s.safetyCar = Advice(.stayOut,"Stay out.","Reason.")
         precondition(show(&t,yellow,s,at:12).headline == "Stay out")
         let maybe = Advice(.box,"Box for hards if there's a safety car.","Reason.")
