@@ -55,6 +55,7 @@ final class Radio: ObservableObject {
         didSet {
             pauseMic()
             prompt = ""
+            resumeMic = false
             permissionGeneration += 1
             let token = permissionGeneration
             authorizing = handsFree
@@ -96,7 +97,8 @@ final class Radio: ObservableObject {
     // Free races and the season pass. The demo never needs either.
     @Published private(set) var races = FreeRaceShelf().saved
     @Published private(set) var locked = false
-    var passRequired = false { didSet { updateLock() } }
+    var pass = PassState.unknown { didSet { updateLock() } }
+    private var resumeMic = false
     private var session: UInt64 = 0
     private var liveReport = Debrief()
     private var demoReport = Debrief()
@@ -171,7 +173,7 @@ final class Radio: ObservableObject {
     func say(_ message: String, urgent: Bool = false) {
         guard !message.isEmpty else { return }
         if urgent { silence() }
-        if !urgent && voice.isSpeaking && voice.sampling.isEmpty { return }
+        if !urgent && voice.inCall { return }
         voice.stop()
         strategyAfter = now + 6
         transcript.insert(message, at: 0)
@@ -188,8 +190,9 @@ final class Radio: ObservableObject {
     }
     // A sample gives way to a call that is being spoken, and any later call cuts it off.
     func playSample(_ id: String) {
-        guard !voice.sampling.isEmpty || !voice.isSpeaking else { return }
-        silence()
+        guard !voice.inCall else { return }
+        // Pause only the microphone. Calls waiting for their turn must survive.
+        pauseMic()
         micAfter = now + 0.6
         do {
             let audio = AVAudioSession.sharedInstance()
@@ -306,7 +309,7 @@ final class Radio: ObservableObject {
     func askStrategy(_ topic: StrategyTopic, question: String = "Should we attack or conserve?") {
         cancelRequest()
         let time = now
-        guard time >= alerts.holdUntil, !voice.isSpeaking else {
+        guard time >= alerts.holdUntil, !voice.inCall else {
             strategyStatus = "Radio busy. Ask again after the call."
             return
         }
@@ -383,7 +386,7 @@ final class Radio: ObservableObject {
             adviceSource = ""
         }
         let clear = radioClear(&race,time) != 0 && time >= alerts.holdUntil &&
-                    !voice.isSpeaking && pendingLap == nil && UIApplication.shared.applicationState == .active
+                    !voice.inCall && pendingLap == nil && UIApplication.shared.applicationState == .active
         if let pending = request {
             guard let result = pending.result(at:time,current:current) else {
                 cancelRequest()
@@ -428,7 +431,7 @@ final class Radio: ObservableObject {
             self.pendingLap = nil
             return
         }
-        guard !voice.isSpeaking, time >= alerts.holdUntil, radioClear(&race,time) != 0 else { return }
+        guard !voice.inCall, time >= alerts.holdUntil, radioClear(&race,time) != 0 else { return }
         self.pendingLap = nil
         let kind = lapRadioKind(&race,time,quiet ? 1 : 0)
         if kind > 0 { answer(kind,urgent:false) }
@@ -445,7 +448,7 @@ final class Radio: ObservableObject {
         let finished = liveReport.finished
         liveReport.observe(race,packet:packet,event:event,at:time)
         guard packet == 2 else { return }
-        if passRequired, races.count(liveReport,of:Int(race.total)) { FreeRaceShelf().keep(races) }
+        if pass == .needed { changeRaces { $0.count(liveReport,in:race.uid,of:Int(race.total)) } }
         if prior != liveReport.session || driver != liveReport.player {
             report = liveReport
         }
@@ -458,13 +461,28 @@ final class Radio: ObservableObject {
         }
     }
 
+    // Works on a copy, because this runs on every packet and rarely changes anything.
+    private func changeRaces(_ change: (inout FreeRaces) -> Bool) {
+        var next = races
+        guard change(&next) else { return }
+        races = next
+        FreeRaceShelf().keep(next)
+    }
+
     // A race that has begun is never stopped, so only a session the free races don't
     // cover is locked. The last session still counts while the signal is lost.
     private func updateLock() {
-        let next = passRequired && !demo && !races.covers(session)
+        if pass == .held, !demo { changeRaces { $0.pay(for:session) } }
+        let next = pass == .needed && !demo && !races.covers(session)
         guard next != locked else { return }
         locked = next
-        if next { silence(); resetStrategy(); handsFree = false }
+        if next {
+            let mic = handsFree || resumeMic
+            silence()
+            resetStrategy()
+            handsFree = false
+            resumeMic = mic
+        } else if resumeMic && !demo { handsFree = true }
     }
 
     #if DEBUG

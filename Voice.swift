@@ -53,6 +53,8 @@ final class EngineerVoice: ObservableObject {
 
     func start() { if useNatural { natural.start() } }
 
+    // A race call, which nothing routine may interrupt. Samples give way to calls.
+    var inCall: Bool { isSpeaking && sampling.isEmpty }
     var isSpeaking: Bool { line != nil || synth.isSpeaking || playing?.isPlaying == true }
     var current: AVSpeechSynthesisVoice? {
         voices.first { $0.identifier == selected } ?? voices.first ?? AVSpeechSynthesisVoice(language: "en-GB")

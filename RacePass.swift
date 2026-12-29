@@ -5,19 +5,30 @@ import Foundation
 struct FreeRaces: Codable, Equatable {
     static let limit = 3
     private(set) var sessions = [UInt64]()
+    // The latest session driven with a season pass. It stays open if the pass ends midway.
+    private(set) var paid: UInt64?
 
     var left: Int { max(0,Self.limit-sessions.count) }
-    func covers(_ session: UInt64) -> Bool { left > 0 || sessions.contains(session) }
+    func covers(_ session: UInt64) -> Bool { left > 0 || sessions.contains(session) || paid == session }
+
+    mutating func pay(for session: UInt64) -> Bool {
+        guard session != 0, paid != session else { return false }
+        paid = session
+        return true
+    }
 
     // A race counts once the engineer has covered half of its laps. The debrief only
-    // records races, so practice, qualifying and a failed connection never get here.
-    mutating func count(_ report: Debrief, of total: Int) -> Bool {
-        guard left > 0, total > 0, let session = report.session, !sessions.contains(session),
+    // records races and keeps the last one through practice and qualifying, so it has
+    // to belong to the session on track before the lap total means anything.
+    mutating func count(_ report: Debrief, in session: UInt64, of total: Int) -> Bool {
+        guard left > 0, total > 0, report.session == session, !sessions.contains(session), paid != session,
               report.laps.count*2 >= total else { return false }
         sessions.append(session)
         return true
     }
 }
+
+enum PassState { case unknown, needed, held }
 
 struct PassPrices: Equatable {
     let yearly: String, monthly: String
