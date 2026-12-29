@@ -1,0 +1,86 @@
+import SwiftUI
+
+struct RadioView: View {
+    @ObservedObject var radio: Radio
+    @State private var phrases = false
+    private var b: Board { radio.board }
+
+    private var questions: [Question] {
+        // Overtake mode only exists on 2026 cars.
+        Question.allCases.filter { $0 != .overtake || !b.overtake.isEmpty }
+    }
+    private var mic: (title: String, detail: String) {
+        if !radio.handsFree { return ("Mic off","Turn on hands-free to talk while you drive") }
+        if radio.authorizing { return ("Checking permissions","Allow the microphone and speech recognition") }
+        if radio.listening { return ("Mic active",radio.noisyRoom ? "Say “Engineer” first" : "Try “battery”") }
+        return b.connected ? ("Mic paused","It returns after the current call") : ("Mic waiting","It starts with race data")
+    }
+
+    var body: some View {
+        Page {
+            ScreenTitle(title:"Radio",detail:b.connected ? "\(b.position), lap \(b.lap)" : "")
+            HStack(spacing:14) {
+                Image(systemName:radio.listening ? "mic.fill" : "mic.slash").font(.system(size:24,weight:.bold))
+                    .frame(width:30).accessibilityHidden(true)
+                VStack(alignment:.leading,spacing:0) {
+                    Text(mic.title).font(.display(27))
+                    Text(mic.detail).font(.text(14))
+                }
+                Spacer(minLength:0)
+            }
+            .foregroundColor(radio.listening ? Palette.carbon : Palette.white)
+            .padding(14).frame(maxWidth:.infinity,alignment:.leading)
+            .background(RoundedRectangle(cornerRadius:6).fill(radio.listening ? Palette.white : Palette.raised))
+            .accessibilityElement(children:.combine)
+            if !radio.prompt.isEmpty { Text(radio.prompt).font(.text(14)).foregroundColor(Palette.muted) }
+
+            VStack(alignment:.leading,spacing:8) {
+                SectionLabel("Ask your engineer")
+                LazyVGrid(columns:[GridItem(.adaptive(minimum:78),spacing:8)],spacing:8) {
+                    ForEach(questions,id:\.rawValue) { q in
+                        Button(q.title) { radio.answer(q.rawValue,urgent:true) }.buttonStyle(QuietButton(fill:true))
+                    }
+                    Button("Tire life") { radio.askStrategy(.tires) }.buttonStyle(QuietButton(fill:true))
+                    Button("Safety car") { radio.askStrategy(.safetyCar) }.buttonStyle(QuietButton(fill:true))
+                }.disabled(!b.connected)
+            }
+            VStack(alignment:.leading,spacing:8) {
+                SectionLabel("Recent calls")
+                if let latest = radio.transcript.first {
+                    Text(latest).font(.display(26)).fixedSize(horizontal:false,vertical:true)
+                    ForEach(Array(radio.transcript.dropFirst().enumerated()),id:\.offset) { item in
+                        Rectangle().fill(Palette.line).frame(height:1)
+                        Text(item.element).foregroundColor(Palette.muted)
+                    }
+                } else {
+                    Text("Calls from your engineer appear here.").foregroundColor(Palette.muted)
+                }
+            }
+            Panel {
+                Toggle("Hands-free race radio",isOn:$radio.handsFree)
+                Toggle("Require “Engineer” first",isOn:$radio.noisyRoom)
+                Toggle("Important calls only",isOn:$radio.quiet)
+                Toggle("Mute voice",isOn:$radio.muted)
+            }.font(.text(16)).tint(Palette.green)
+            Panel {
+                VoiceSettings(voice:radio.voice) { radio.say("Radio check. Loud and clear.",urgent:true) }
+            }.tint(Palette.white)
+            Panel {
+                DisclosureGroup("Things you can say",isExpanded:$phrases) {
+                    VStack(alignment:.leading,spacing:8) {
+                        Text("“Gap behind”, “Tires”, “Pit plan”, “Last lap”")
+                        Text("“Should I push?” then “Why?”")
+                        Text("“Am I catching him?” or “Is the car behind closing?”")
+                        Text("“Tire life” or “Can we make it to the end?”")
+                        Text("“Pit loss twenty seconds” then “Undercut”")
+                        Text("“Protect position” or “Reset strategy”")
+                        Text("“What changed?”, “Previous question” or “What did we decide?”")
+                        Text("“Quiet”, “Normal radio” or “Stop listening”")
+                    }.foregroundColor(Palette.muted).frame(maxWidth:.infinity,alignment:.leading).padding(.top,8)
+                }
+            }.tint(Palette.white)
+            Text("The mic pauses during replies and switches off in the background. No audio is saved or uploaded.")
+                .font(.text(13)).foregroundColor(Palette.muted)
+        }
+    }
+}

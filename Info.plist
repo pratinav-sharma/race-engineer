@@ -2,6 +2,14 @@
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
 <plist version="1.0">
 <dict>
+	<key>ApexAccountURL</key>
+	<string>https://dsiuqpyxtbhqeipckzfz.supabase.co</string>
+	<key>ApexAccountKey</key>
+	<string>sb_publishable_3EsvimIjFPe6nNYeFSH_aQ_9yl35EBM</string>
+	<key>ApexAccountEmail</key>
+	<false/>
+	<key>ApexAccountApple</key>
+	<false/>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>
@@ -10,6 +18,15 @@
 	<string>Listen for hands-free race commands on this iPhone while Apex is open. Audio is not saved or uploaded.</string>
 	<key>NSSpeechRecognitionUsageDescription</key>
 	<string>Recognize short race commands on this iPhone.</string>
+	<key>UIAppFonts</key>
+	<array>
+		<string>Saira-Regular.ttf</string>
+		<string>Saira-SemiBold.ttf</string>
+		<string>Saira-Bold.ttf</string>
+		<string>SairaCondensed-Bold.ttf</string>
+		<string>SairaCondensed-ExtraBold.ttf</string>
+		<string>SairaCondensed-Black.ttf</string>
+	</array>
 	<key>UIFileSharingEnabled</key>
 	<true/>
 </dict>

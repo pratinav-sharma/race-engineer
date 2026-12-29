@@ -1,6 +1,6 @@
 import Foundation
 
-enum RaceGoal: String, CaseIterable {
+enum RaceGoal: String, CaseIterable, Codable {
     case automatic = "Adaptive", attack = "Push", protect = "Protect"
 }
 
@@ -245,6 +245,24 @@ enum GapChange: Equatable {
         case .opening(let n): return "\(side) opening \(n/10).\(n%10)s"
         case .steady: return "\(side) steady"
         case .variable: return "\(side) fluctuating"
+        }
+    }
+
+    var short: String {
+        switch self {
+        case .closing(let n): return "Closing \(n/10).\(n%10)"
+        case .opening(let n): return "Opening \(n/10).\(n%10)"
+        case .steady: return "Steady"
+        case .variable: return "Fluctuating"
+        }
+    }
+
+    // Closing on the car ahead or pulling away from the one behind.
+    func helps(ahead: Bool) -> Bool {
+        switch self {
+        case .closing: return ahead
+        case .opening: return !ahead
+        default: return false
         }
     }
 

@@ -26,6 +26,10 @@ final class Radio: ObservableObject {
     @Published var status = "Starting"
     @Published var ip = ""
     @Published var board = Board()
+    @Published private(set) var call = RaceCall.waiting
+    private var callTracker = CallTracker()
+    // Packets are arriving, but none of them can be decoded.
+    var wrongFormat: Bool { invalid > 0 && last == 0 }
     @Published var muted = false { didSet { if muted { silence() } } }
     @Published var recording = false
     @Published var note = ""
@@ -74,6 +78,17 @@ final class Radio: ObservableObject {
     @Published var tacticalCalls = true
     @Published var useAI = true {
         didSet { cancelRequest() }
+    }
+    var settings: PlayerSettings {
+        get { PlayerSettings(goal:raceGoal,quiet:quiet,noisyRoom:noisyRoom,tactics:tacticalCalls,useAI:useAI) }
+        set {
+            // Setting the same value again would interrupt the radio.
+            if raceGoal != newValue.goal { raceGoal = newValue.goal }
+            if quiet != newValue.quiet { quiet = newValue.quiet }
+            if noisyRoom != newValue.noisyRoom { noisyRoom = newValue.noisyRoom }
+            if tacticalCalls != newValue.tactics { tacticalCalls = newValue.tactics }
+            if useAI != newValue.useAI { useAI = newValue.useAI }
+        }
     }
     @Published private(set) var advice: Advice?
     @Published private(set) var adviceSource = ""
@@ -413,6 +428,21 @@ final class Radio: ObservableObject {
         }
     }
 
+    // The last real race, even while a demo is on screen.
+    var savedReport: Debrief {
+        var saved = liveReport.hasData ? liveReport : Debrief.loadLatest()
+        saved.interrupt()
+        return saved
+    }
+
+    // Brings back a race from the account unless a newer one has started here.
+    func restore(_ latest: Debrief, replacing session: UInt64?) {
+        guard latest.hasData, !board.connected || demo, savedReport.session == session else { return }
+        liveReport = latest
+        latest.saveLatest()
+        if !demo { report = latest }
+    }
+
     func stop() {
         liveReport.interrupt()
         resetStrategy()
@@ -433,6 +463,8 @@ final class Radio: ObservableObject {
     func start(simulated: Bool = false, strategy: Bool = false) {
         stop()
         board = Board()
+        callTracker = CallTracker()
+        call = .waiting
         race = Race()
         conversation = Conversation()
         pitStrategy = PitStrategy()
@@ -613,6 +645,7 @@ final class Radio: ObservableObject {
             updateMic(time)
             status = demo ? "Demo complete" : state
             board = Board()
+            updateCall(time)
             return
         }
         deliver(0,at:time)
@@ -620,7 +653,14 @@ final class Radio: ObservableObject {
         updateStrategy(time)
         updateMic(time)
         board = Board(race,time,trends:gapHistory.changes(at:time))
+        updateCall(time)
         status = demo ? "Demo" : (board.connected ? "Live" : "Waiting for lap data")
+    }
+    // What the race screen shows. Speech keeps its own timing and cooldowns.
+    private func updateCall(_ time: Double) {
+        let next = callTracker.observe(board,situation:situation(at:time),advice:advice,pit:pitAssessment,
+                                       forecast:tireForecast,tactics:tacticalCalls,demo:demo,at:time)
+        if call != next { call = next }
     }
     func toggle() {
         if recording { save(); return }
@@ -668,7 +708,6 @@ final class Radio: ObservableObject {
     var body: some Scene {
         WindowGroup {
             Dashboard(radio: radio)
-                .preferredColorScheme(.dark)
                 .onAppear {
                     guard radio.timer == nil else { return }
                     let rehearsal = ProcessInfo.processInfo.arguments.contains("--strategy-demo")

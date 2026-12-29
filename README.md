@@ -1,13 +1,25 @@
 # Apex Radio 0.7.0 — 2026 season telemetry, tire life, pit strategy and race debrief
 
-**2026 Season Pack:** Apex reads UDP format 2026 as well as 2025 and detects which one the game sends. Format 2026 adds 24-car grids, active aero and overtake mode. In a 2026 car the DRS tile becomes Aero and an Overtake mode tile appears. Tap **Overtake** or ask “Do I have overtake?” Attack advice mentions overtake mode when it is available but never depends on it. This was built from EA's specification and tested with synthetic packets. It has not yet been checked against a live 2026 session.
+**2026 Season Pack:** Apex reads UDP format 2026 as well as 2025 and detects which one the game sends. Format 2026 adds 24-car grids, active aero and overtake mode. In a 2026 car the DRS readout becomes Aero and an Overtake readout appears. Tap **Overtake** or ask “Do I have overtake?” Attack advice mentions overtake mode when it is available but never depends on it. This was built from EA's specification and tested with synthetic packets. It has not yet been checked against a live 2026 session.
 
 Use one of the two paths below. The phone runs independently after installation. The Mac receiver is a standalone alternative if signing takes time. Choose one destination in the game.
 
+## Finding your way around
+
+The first launch asks which device you play on and shows the exact settings to enter. It moves on by itself when the game sends data. Later launches go straight to **Ready to race**, and the setup page returns if your iPhone's address has changed.
+
+- **Race** shows one large call and its reason. Solid red means act now. Turn the phone sideways to prop it by the TV.
+- **Strategy** has the pit plan, rejoin estimate, undercut and overcut, race goal, **Advise me** and tactics settings.
+- **Radio** has the question buttons, recent calls, hands-free, mute and voice settings.
+- **Debrief** has the position chart and lap list.
+- Tap the connection label at the top of Race for the address, demos, **Restart**, **Record** and **Set up a device**.
+
+Player accounts are built but not live yet. When you run from Xcode, sign in with any email and the code 123456 to try them. See [ACCOUNTS.md](ACCOUNTS.md).
+
 ## Try the new features in 58 seconds
 
-1. Turn on **Hands-free race radio**, grant permissions and select **Run strategy demo**. Six simulated laps run through the real decoder. The longer fourth lap begins about 18 seconds in.
-2. On lap four, wait for the lap call to finish. Say “Undercut”. When Apex asks how many seconds the stop costs, answer “Twenty seconds” within 15 seconds. With **Require “Engineer” first**, prefix both phrases with “Engineer”. You can also expand the rejoin row under Race Strategy, choose 20 seconds and tap Undercut.
+1. Turn on **Hands-free race radio**, grant permissions and select **Run strategy demo** from the connection page. Six simulated laps run through the real decoder. The longer fourth lap begins about 18 seconds in.
+2. On lap four, wait for the lap call to finish. Say “Undercut”. When Apex asks how many seconds the stop costs, answer “Twenty seconds” within 15 seconds. With **Require “Engineer” first**, prefix both phrases with “Engineer”. You can also open **Strategy**, choose 20 seconds and tap Undercut.
 3. Expect an estimated P8 exit with room on both sides. Try “And the other one?” to compare an overcut. Try “Tire life” or “Can we make it to the end?” The demo is scripted and its result does not depend on your choices.
 4. Open **Demo debrief** after the P5 finish. Look for the position gained on lap four and pace changes between clean laps. Exit demo to receive PS5 data. The rehearsal leaves the saved live report intact.
 
@@ -33,12 +45,12 @@ Apex prepares a decision every lap and says it with the alert: “Safety car. Bo
 
 1. Open **Engineer voice**. Choose an installed male English voice and press **Radio check** with mute off. Automatic prefers British English. Enhanced and Premium appear only when installed. For optional pre-rendered ElevenLabs or Google Neural2 calls see the [offline voice pack guide](voicepacks/README.md). No provider audio or credentials are bundled.
 2. Enable **Hands-free race radio**, grant the two permissions and start the **36-second demo**. In the first eight seconds say “Should I push?” or tap **Advise me**. The simulated car is P6, inside a second of the car ahead. Ask “Why?” before the safety car appears at nine seconds. The explanation comes from the supporting telemetry for the last valid call.
-3. Expand **Race goal**. Try “Protect position”, “Push for positions” and “Reset strategy”. Adaptive favors gains off the podium and requires more battery and space behind when defending a podium. Push still respects damage, caution and defensive limits. The selected goal stays until changed or the app restarts. “Quiet” suppresses automatic tactics and ordinary lap summaries. Direct questions, imminent planned stops and incident alerts remain available.
-4. For live testing, exit the demo. On a clear straight compare the gap and ERS shown in **Race Strategy** with the game. Check that braking or sustained steering delays a new tactic. Record timing, unexpected silence and false positives. Live tactical calls start after lap one and are disabled in the demo.
+3. Open **Strategy** and find **Race goal**. Try “Protect position”, “Push for positions” and “Reset strategy”. Adaptive favors gains off the podium and requires more battery and space behind when defending a podium. Push still respects damage, caution and defensive limits. The selected goal stays until changed, including after a restart. “Quiet” suppresses automatic tactics and ordinary lap summaries. Direct questions, imminent planned stops and incident alerts remain available.
+4. For live testing, exit the demo. On a clear straight compare the gap and ERS shown on **Race** with the game. Check that braking or sustained steering delays a new tactic. Record timing, unexpected silence and false positives. Live tactical calls start after lap one and are disabled in the demo.
 
 ### Test gap trends
 
-Run the demo again with hands-free enabled. Around six seconds in, ask “Am I catching him?” before the safety car at nine seconds. In a live race, try “Is the car behind closing?” or “Am I pulling away?” on a straight. The Race Strategy panel shows recent changes even if the mic is off. Front gap closing means you gained. Rear gap closing means the other car gained.
+Run the demo again with hands-free enabled. Around six seconds in, ask “Am I catching him?” before the safety car at nine seconds. In a live race, try “Is the car behind closing?” or “Am I pulling away?” on a straight. The Race screen shows recent changes even if the mic is off. Front gap closing means you gained. Rear gap closing means the other car gained.
 
 The app keeps about six seconds of lap packets in memory. It compares median gaps in two one-second windows about five seconds apart. Changes below 0.15 seconds count as steady. A mid-window reversal of more than 0.10 seconds outside the endpoint range counts as fluctuating. These initial thresholds need testing on track. Changes describe recent timing only and cannot predict a pass or lap pace.
 
@@ -56,7 +68,7 @@ Proactive tactics use local rules and require three seconds of stable evidence, 
 
 1. Open the repository on your Mac and select Apex.xcodeproj in Xcode. Select the blue Apex project, the Apex app target, then Signing & Capabilities. Choose your Apple Account team and change the bundle ID if Xcode says it is taken.
 2. Connect and trust the iPhone. Enable Developer Mode if prompted. Select the connected iPhone as the run destination and press ⌘R. Keep Apex open, preferably on power. Use the phone speaker or pair headphones to the phone.
-3. Tap Test voice, then Run 36-second demo. Expect P6, a safety car at 9 seconds with “Box this lap for hards”, its return at 13, a planned pit reminder at 18, left wing damage at 24 and a penalty at 30. The demo uses simulated values. Tap Exit demo and connect game. This resets the listener.
+3. Tap the connection label on Race, then **36s demo**. Expect P6, a safety car at 9 seconds with “Box this lap for hards”, its return at 13, a planned pit reminder at 18, left wing damage at 24 and a penalty at 30. The demo uses simulated values. Open the connection page again and tap **Exit demo and connect game**. This resets the listener.
 4. Set up the game as described below. Allow Local Network access if asked. Begin a Grand Prix. From the first moving lap check that speed, lap and all four tire percentages agree with the game. Lap speech starts on the next observed consecutive lap in an active race. There is no lap announcement during caution, rain does not trigger a pit reminder, and practice is silent.
 5. Enable **Hands-free race radio** before starting the demo or race. Grant microphone and speech permissions when prompted. Listening requires fresh session and lap data in a race or demo. Leave Apex open. Say “gap behind”, “tires”, “pit plan”, “battery”, “last lap”, “wing” or “status”. Leave a short pause after each question. The mic pauses during replies. In a noisy room enable **Require “Engineer” first** and say “Engineer, gap behind”.
 6. Say “quiet” to skip routine lap updates and proactive tactics while retaining incident alerts, imminent planned stops and direct answers. “Normal radio” restores them. “Stop listening” disables the microphone even in noisy-room mode. Mute voice silences output only. Backgrounding disables hands-free. No audio is uploaded or recorded. Topic buttons remain available without speech permissions.
@@ -116,7 +128,7 @@ The iPhone target includes the radio, voice, strategy and dashboard sources plus
 
 ## Interpretation and limits
 
-The pit comparison uses current intervals and historical lap times. Recheck estimates against the HUD before acting. Best lap comes from the game's player history. Gap behind uses the next active classified car's reported gap. ERS percentage assumes a 4 MJ store for modern F1 and 2026 cars and is approximate. EA does not state the 2026 store size, so compare it with the game. Use the game display for authoritative values. Other formulas show MJ. Voice queries recognize a limited set of complete English phrases. No background listening, network AI or cloud uploads.
+The pit comparison uses current intervals and historical lap times. Recheck estimates against the HUD before acting. Best lap comes from the game's player history. Gap behind uses the next active classified car's reported gap. ERS percentage assumes a 4 MJ store for modern F1 and 2026 cars and is approximate. EA does not state the 2026 store size, so compare it with the game. Use the game display for authoritative values. Other formulas show MJ. Voice queries recognize a limited set of complete English phrases. No background listening or network AI. Nothing is uploaded unless a player signs in, and then only their settings and debriefs.
 
 The previous iPhone build received live PS5 telemetry. Hands-free recognition, audio routing, thermal behavior and corner timing still need physical testing with this build. Record any mismatch with lap, screen reading and expected value.
 
