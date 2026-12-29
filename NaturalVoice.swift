@@ -5,8 +5,9 @@ import Network
 // Turns one radio line into sound, handed over in short pieces as it is made. Any other speech engine, on the iPhone or
 // on a server, can replace the current one by adopting this.
 protocol LineRenderer: AnyObject, Sendable {
-    // Gets the voice onto the iPhone if needed and loads it. Progress runs from 0 to 1.
-    func prepare(_ progress: @escaping @Sendable (Double) -> Void) async throws
+    // Loads the voice, downloading what is missing. Progress runs from 0 to 1. With `verify`,
+    // the files on the iPhone may be incomplete and must be checked first.
+    func prepare(verify: Bool, _ progress: @escaping @Sendable (Double) -> Void) async throws
     // Mono samples at NaturalVoice.sampleRate.
     func stream(_ line: String, voice: String, _ audio: @escaping @MainActor ([Float]) -> Void) async throws
 }
@@ -29,6 +30,7 @@ enum Spoken {
             (#"\bP ?(\d+)\b"#, "P $1"),
             (#"(\d)s\b"#, "$1 seconds"),
             (#"(\d)%"#, "$1 percent"),
+            (#"\b([Aa])n ERS\b"#, "$1 battery"),
             (#"\bERS\b"#, "battery")
         ]
         return rules.reduce(line) {
@@ -45,6 +47,8 @@ final class NaturalVoice: ObservableObject {
     // The iPhone voice takes over a call that hasn't started, or finished being made, by then.
     static let startLimit = 1.5
     static let endLimit = 8.0
+    // Sound held back before a line starts, so an uneven start doesn't cause a gap.
+    static let headStart = 0.25
     static let downloadMB = 171
     private static let installedKey = "naturalVoiceInstalled"
 
@@ -94,10 +98,11 @@ final class NaturalVoice: ObservableObject {
         guard let renderer, state == .waiting || state == .failed else { return }
         monitor?.cancel()
         monitor = nil
-        state = store.bool(forKey: Self.installedKey) ? .loading : .downloading(0)
+        let installed = store.bool(forKey: Self.installedKey)
+        state = installed ? .loading : .downloading(0)
         Task { @MainActor [weak self] in
             do {
-                try await renderer.prepare { value in
+                try await renderer.prepare(verify: !installed) { value in
                     DispatchQueue.main.async {
                         guard let self, case .downloading = self.state else { return }
                         self.state = value < 1 ? .downloading(value) : .loading
@@ -108,6 +113,8 @@ final class NaturalVoice: ObservableObject {
                 self.state = .ready
                 self.warm()
             } catch {
+                // A damaged file would fail every time, so check them all on the next try.
+                self?.store.removeObject(forKey: Self.installedKey)
                 self?.state = .failed
             }
         }
@@ -141,7 +148,8 @@ final class NaturalVoice: ObservableObject {
         guard isReady, let renderer else { end(false); return }
         if let clip = clips[line] { audio(clip); end(true); return }
         let voice = speaker
-        var started = false, ended = false
+        var heard = 0, ended = false
+        let headStart = Int(Self.headStart*Self.sampleRate)
         let finish: (Bool) -> Void = { whole in
             guard !ended else { return }
             ended = true
@@ -151,15 +159,16 @@ final class NaturalVoice: ObservableObject {
             do {
                 try await renderer.stream(Spoken.text(line), voice: voice) { samples in
                     guard !ended, !samples.isEmpty else { return }
-                    started = true
+                    heard += samples.count
                     audio(samples)
                 }
-                finish(started && !Task.isCancelled)
+                finish(heard > 0 && !Task.isCancelled)
             } catch { finish(false) }
         }
         current = task
         DispatchQueue.main.asyncAfter(deadline: .now() + startLimit) {
-            if !started { finish(false); task.cancel() }
+            // Playback begins with the head start, not with the first piece.
+            if !ended && heard < headStart { finish(false); task.cancel() }
         }
         DispatchQueue.main.asyncAfter(deadline: .now() + endLimit) {
             if !ended { finish(false); task.cancel() }
@@ -173,13 +182,14 @@ final class LinePlayer {
     private let node = AVAudioPlayerNode()
     private let format = AVAudioFormat(standardFormatWithSampleRate: NaturalVoice.sampleRate, channels: 1)!
     private let done: (Bool) -> Void
-    private var watcher: NSObjectProtocol?
+    private var watchers: [NSObjectProtocol] = []
     private var queued = 0
     private var waiting = 0
     private var complete = false
     private var over = false
 
-    // `done` is called once, with false if playback was cut off, for example by a headphone change.
+    // `done` is called once, with false if the line should be said again, for example after a
+    // headphone change. A phone call or Siri ends the line for good.
     init(_ done: @escaping (Bool) -> Void) {
         self.done = done
         engine.attach(node)
@@ -197,23 +207,38 @@ final class LinePlayer {
             DispatchQueue.main.async {
                 guard let self, !self.over else { return }
                 self.waiting -= 1
-                if self.complete && self.waiting == 0 { self.close(true) }
+                guard self.waiting == 0 else { return }
+                if self.complete { self.close(true) } else { self.expectMore() }
             }
         }
-        // Hold back a quarter of a second, so an uneven start doesn't cause a gap.
-        if Double(queued) >= NaturalVoice.sampleRate/4 { play() }
+        if Double(queued) >= NaturalVoice.sampleRate*NaturalVoice.headStart { play() }
     }
 
     func finish() {
         guard !over else { return }
         complete = true
-        if waiting == 0 { close(queued > 0) } else { play() }
+        if waiting == 0 { close(queued > 0); return }
+        play()
+        // The system may never report the end. Don't let that silence the radio.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Double(queued)/NaturalVoice.sampleRate + 1) { [weak self] in
+            self?.close(true)
+        }
+    }
+
+    // The line ran dry before it was complete. Give up if nothing follows.
+    private func expectMore() {
+        let had = queued
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [weak self] in
+            guard let self, !self.complete, self.queued == had else { return }
+            self.close(false)
+        }
     }
 
     func stop() {
         guard !over else { return }
         over = true
-        if let watcher { NotificationCenter.default.removeObserver(watcher) }
+        watchers.forEach(NotificationCenter.default.removeObserver)
+        watchers = []
         node.stop()
         engine.stop()
     }
@@ -225,9 +250,19 @@ final class LinePlayer {
             DispatchQueue.main.async { [weak self] in self?.close(false) }
             return
         }
-        watcher = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+        let center = NotificationCenter.default
+        watchers = [center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
             self?.close(false)
-        }
+        }]
+        #if os(iOS)
+        watchers.append(center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) { [weak self] note in
+            let kind = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+            if kind == AVAudioSession.InterruptionType.began.rawValue { self?.close(true) }
+        })
+        watchers.append(center.addObserver(forName: AVAudioSession.mediaServicesWereResetNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.close(true)
+        })
+        #endif
         node.play()
     }
 
