@@ -501,7 +501,7 @@ final class Radio: ObservableObject {
         }
         if event < 0 {
             invalid += 1
-            state = "Check UDP format • select 2025"
+            state = "Check UDP format • select 2025 or 2026"
         }
         guard event > 0 else { return false }
         count += 1

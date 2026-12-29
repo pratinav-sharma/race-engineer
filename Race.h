@@ -1,10 +1,12 @@
 #pragma once
 #include <stdint.h>
 
+enum { MAX_CARS=24, PACKETS=17 }; // The 2026 season pack grid and packet range.
+
 typedef struct {
     uint64_t uid, retired;
-    uint32_t frame[12];
-    double seen[12], busyUntil;
+    uint32_t frame[PACKETS];
+    double seen[PACKETS], busyUntil;
     int lap, pos, pit, gap, behind, speed, total, ideal, latest, rejoin;
     int aheadCar, behindCar; // One-based car slots for comparable gaps. Zero means unknown.
     int race, paused, caution, rain, active, blocked, stops, wheel, wear;
@@ -14,16 +16,20 @@ typedef struct {
     int resultStatus, invalidLap;
     int rivalCar, rivalLap, rivalLastMS, rivalStops, rivalInvalid;
     int pitLossMS, trafficAheadMS, trafficBehindMS, trafficPosition;
-    int intervals[23]; // Indexed by position, zero where timing is unusable.
+    int intervals[MAX_CARS+1]; // Indexed by position, zero where timing is unusable.
     uint32_t lastMS, bestMS;
+    int format; // UDP format of this session, 2025 or 2026.
+    // Car Telemetry 2, format 2026 only. Valid while packet 16 is fresh.
+    int rules26, aeroStraight, aeroAllowed, overtakeActive, overtakeAllowed, overtakeIn;
 } Race;
 
 enum { ACCEPT=1, LAP_CALL, CANCEL_CALL, FULL_SC, VIRTUAL_SC, RETURN_SC,
        END_VSC, RED_FLAG, WING, TIME_PENALTY };
 enum { REQUEST_GAPS=20, REQUEST_TYRES, REQUEST_PLAN, REQUEST_ERS,
-       REQUEST_PACE, REQUEST_DAMAGE, REQUEST_STATUS };
+       REQUEST_PACE, REQUEST_DAMAGE, REQUEST_STATUS, REQUEST_OVERTAKE };
 void setPitLoss(Race *r,int lossMS);
 int feed(Race *r,const uint8_t *p,int n,double now);
+int modernF1(const Race *r); // Cars whose battery reads against a 4 MJ store.
 int fresh(const Race *r,int id,double now);
 int radioClear(const Race *r,double now);
 int lapRadioKind(const Race *r,double now,int quiet);

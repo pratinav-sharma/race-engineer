@@ -1,11 +1,15 @@
-"""python3 replay.py PHONE_IP [race.bin]"""
+"""python3 replay.py PHONE_IP [race.bin | --2026]"""
 import time, struct, socket, sys, ipaddress
-def demo():
+# Car records keep their offsets for slot 0, so only the packet sizes change by season.
+SIZES={2025:{1:753,2:1285,3:45,6:1352,7:1239,10:1041,11:1460},
+       2026:{1:926,2:1399,3:45,6:1448,7:1445,10:1133,11:1460,16:269}}
+LENGTHS={n for sizes in SIZES.values() for n in sizes.values()}
+def demo(season=2025):
     for f in range(320):
-        for kind,size in [(1,753),(6,1352),(10,1041),(2,1285)]:
+        for kind in [1,6,10,2]+([16] if season==2026 else []):
             if kind in [1,10] and f%10: continue
-            b=bytearray(size)
-            struct.pack_into('<H',b,0,2025)
+            b=bytearray(SIZES[season][kind])
+            struct.pack_into('<H',b,0,season)
             b[5]=1
             b[6]=kind
             struct.pack_into('<Q',b,7,789)
@@ -13,6 +17,7 @@ def demo():
             if kind==1:
                 b[32]=10
                 b[35]=15
+                if season==2026: b[37]=13
                 b[682:685]=bytes([3,4,12])
             if kind==2:
                 b[61:63]=bytes([6,1+f//120])
@@ -21,19 +26,21 @@ def demo():
                 struct.pack_into('<H',b,43,1450)
             if kind==6: struct.pack_into('<H',b,29,100+f%160)
             if kind==10: struct.pack_into('<ffff',b,29,32,30,42,38)
+            if kind==16: b[29:39]=bytes([f%80<40,1,0,0,f%120<60,0,0,0,1,0])
             yield f*50,b
 def replay(path):
     with open(path,'rb') as fh:
         while header:=fh.read(6):
             ms,length=struct.unpack('<IH',header)
-            if length not in (753,1352,1041,1285,1239,45,1460): raise ValueError('Unexpected packet length')
+            if length not in LENGTHS: raise ValueError('Unexpected packet length')
             packet=fh.read(length)
             if len(packet)!=length: raise ValueError('Truncated packet')
             yield ms,packet
 if __name__=='__main__':
     host=ipaddress.IPv4Address(sys.argv[1])
     if not host.is_private or host.is_multicast: sys.exit('Use a private LAN address')
-    stream=replay(sys.argv[2]) if len(sys.argv)>2 else demo()
+    source=sys.argv[2] if len(sys.argv)>2 else None
+    stream=demo(2026) if source=='--2026' else replay(source) if source else demo()
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
         start=time.monotonic()
         for ms,b in stream:

@@ -1,4 +1,6 @@
-# Apex Radio 0.6.0 — tire life, pit strategy and race debrief
+# Apex Radio 0.7.0 — 2026 season telemetry, tire life, pit strategy and race debrief
+
+**2026 Season Pack:** Apex reads UDP format 2026 as well as 2025 and detects which one the game sends. Format 2026 adds 24-car grids, active aero and overtake mode. In a 2026 car the DRS tile becomes Aero and an Overtake mode tile appears. Tap **Overtake** or ask “Do I have overtake?” Attack advice mentions overtake mode when it is available but never depends on it. This was built from EA's specification and tested with synthetic packets. It has not yet been checked against a live 2026 session.
 
 Use one of the two paths below. The phone runs independently after installation. The Mac receiver is a standalone alternative if signing takes time. Choose one destination in the game.
 
@@ -44,8 +46,8 @@ Proactive tactics use local rules and require three seconds of stable evidence, 
 
 1. Open the repository on your Mac and select Apex.xcodeproj in Xcode. Select the blue Apex project, the Apex app target, then Signing & Capabilities. Choose your Apple Account team and change the bundle ID if Xcode says it is taken.
 2. Connect and trust the iPhone. Enable Developer Mode if prompted. Select the connected iPhone as the run destination and press ⌘R. Keep Apex open, preferably on power. Use the phone speaker or pair headphones to the phone.
-3. Tap Test voice, then Run 36-second demo. Expect P6, a safety car at 9 seconds, its return at 13, a planned pit reminder at 18, left wing damage at 24 and a penalty at 30. The demo uses simulated values. Tap Exit demo and connect PS5. This resets the listener.
-4. Set up the PS5 as described below. Allow Local Network access if asked. Begin a Grand Prix. From the first moving lap check that speed, lap and all four tire percentages agree with the game. Lap speech starts on the next observed consecutive lap in an active race. There is no lap announcement during caution, rain does not trigger a pit reminder, and practice is silent.
+3. Tap Test voice, then Run 36-second demo. Expect P6, a safety car at 9 seconds, its return at 13, a planned pit reminder at 18, left wing damage at 24 and a penalty at 30. The demo uses simulated values. Tap Exit demo and connect game. This resets the listener.
+4. Set up the game as described below. Allow Local Network access if asked. Begin a Grand Prix. From the first moving lap check that speed, lap and all four tire percentages agree with the game. Lap speech starts on the next observed consecutive lap in an active race. There is no lap announcement during caution, rain does not trigger a pit reminder, and practice is silent.
 5. Enable **Hands-free race radio** before starting the demo or race. Grant microphone and speech permissions when prompted. Listening requires fresh session and lap data in a race or demo. Leave Apex open. Say “gap behind”, “tires”, “pit plan”, “battery”, “last lap”, “wing” or “status”. Leave a short pause after each question. The mic pauses during replies. In a noisy room enable **Require “Engineer” first** and say “Engineer, gap behind”.
 6. Say “quiet” to skip routine lap updates and proactive tactics while retaining incident alerts, imminent planned stops and direct answers. “Normal radio” restores them. “Stop listening” disables the microphone even in noisy-room mode. Mute voice silences output only. Backgrounding disables hands-free. No audio is uploaded or recorded. Topic buttons remain available without speech permissions.
 
@@ -61,11 +63,11 @@ In Terminal, type "cd " and drag the extracted Apex folder into Terminal. Press 
 bash mac-radio.sh
 ~~~
 
-Allow incoming local traffic if prompted. Choose the Mac address on the same network as the PS5. Listen through the Mac. Type g, t, p, e, l, w or s and press Return for gaps, tires, plan, energy, lap time, wing or status. Use q then Return to quit. Use "bash mac-radio.sh --mute" for text only. This path shares the phone decoder and call rules, with terminal inputs and macOS speech. No iPhone, signing or Python required for live use.
+Allow incoming local traffic if prompted. Choose the Mac address on the same network as the PS5. Listen through the Mac. Type g, t, p, e, l, w, s or o and press Return for gaps, tires, plan, energy, lap time, wing, status or overtake mode. Use q then Return to quit. Use "bash mac-radio.sh --mute" for text only. This path shares the phone decoder and call rules, with terminal inputs and macOS speech. No iPhone, signing or Python required for live use.
 
-## PS5
+## Game setup
 
-F1 25 → Settings → Telemetry Settings. Use the same home LAN, including wired Ethernet if desired.
+The steps are the same on PS5, Xbox and PC, though only PS5 has been tested. F1 25 → Settings → Telemetry Settings. Use the same home LAN, including wired Ethernet if desired.
 
 | Setting | Value |
 |---|---|
@@ -74,7 +76,7 @@ F1 25 → Settings → Telemetry Settings. Use the same home LAN, including wire
 | UDP IP Address | Active receiver's IPv4 address, excluding port |
 | UDP Port | 20777 |
 | UDP Send Rate | 20 Hz |
-| UDP Format | 2025 |
+| UDP Format | 2026 for the 2026 season. 2025 also works, without active aero or overtake mode |
 
 If the app says Listening, start driving and check the address again. Avoid guest networks, VPNs and client isolation. Pick Restart after changing Wi-Fi. A growing incompatible count means packets are arriving but have an unsupported layout. A three-second gap clears stale data. If a red flag clears in game but the app still shows it, tap Restart. No router port forwarding is needed.
 
@@ -85,9 +87,10 @@ On iPhone tap Record before driving and Save at the end. Look in Files → On My
 ~~~sh
 python3 replay.py 192.168.1.42
 python3 replay.py 192.168.1.42 race-example.bin
+python3 replay.py 192.168.1.42 --2026
 ~~~
 
-Substitute the phone IP and actual filename. Without a file this separate 16-second network check gives two calls at about 6 and 12 seconds. It is different from the built-in 36-second demo.
+Substitute the phone IP and actual filename. Without a file this separate 16-second network check gives two calls at about 6 and 12 seconds. Add `--2026` to send the same check in format 2026. It is different from the built-in 36-second demo.
 
 ## Developer checks
 
@@ -103,8 +106,10 @@ The iPhone target includes the radio, voice, strategy and dashboard sources plus
 
 ## Interpretation and limits
 
-The pit comparison uses current intervals and historical lap times. Recheck estimates against the HUD before acting. Best lap comes from the game's player history. Gap behind uses the next active classified car's reported gap. ERS percentage assumes a 4 MJ store for modern F1 and is approximate. Use the game display for authoritative values. Other formulas show MJ. Voice queries recognize a limited set of complete English phrases. No background listening, network AI or cloud uploads.
+The pit comparison uses current intervals and historical lap times. Recheck estimates against the HUD before acting. Best lap comes from the game's player history. Gap behind uses the next active classified car's reported gap. ERS percentage assumes a 4 MJ store for modern F1 and 2026 cars and is approximate. EA does not state the 2026 store size, so compare it with the game. Use the game display for authoritative values. Other formulas show MJ. Voice queries recognize a limited set of complete English phrases. No background listening, network AI or cloud uploads.
 
 The previous iPhone build received live PS5 telemetry. Hands-free recognition, audio routing, thermal behavior and corner timing still need physical testing with this build. Record any mismatch with lap, screen reading and expected value.
+
+[EA 2026 Season Pack telemetry specification](https://forums.ea.com/t5/s/tghpe58374/attachments/tghpe58374/f1-games-game-info-hub-en/61/10/Data%20Output%20from%20F1%2025%202026%20Season%20Pack%20(Season%208).pdf)
 
 [EA F1 25 telemetry specification](https://forums.ea.com/t5/s/tghpe58374/attachments/tghpe58374/f1-games-game-info-hub-en/61/4/Data%20Output%20from%20F1%2025%20v3.pdf)

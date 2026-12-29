@@ -50,7 +50,7 @@ struct Stint {
 
     private func usable(_ state: Race, at time: Double) -> Bool {
         var r = state
-        return r.race != 0 && r.formula == 0 && r.active != 0 && r.lap > 0 && r.lap <= r.total &&
+        return r.race != 0 && modernF1(&r) != 0 && r.active != 0 && r.lap > 0 && r.lap <= r.total &&
             r.invalidLap == 0 && r.pit == 0 && r.caution == 0 && r.paused == 0 && r.rain == 0 && r.red == 0 &&
             (16...18).contains(r.compound) && fresh(&r,1,time) != 0 && fresh(&r,2,time) != 0 &&
             fresh(&r,7,time) != 0 && fresh(&r,10,time) != 0

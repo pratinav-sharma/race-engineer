@@ -89,6 +89,19 @@ import Foundation
         precondition(first() == .clarify)
         r.seen.7 = 10; r.formula = 2
         precondition(first() == .clarify)
+        // 2026 cars use the same battery scale. Overtake mode only adds detail.
+        r.formula = 13
+        precondition(read().charge == original.charge && !read().overtake && first() == .attack)
+        r.seen.16 = 10; r.overtakeAllowed = 1
+        precondition(!read().overtake)
+        r.rules26 = 1
+        precondition(first() == .attack && read().compatible(with:original))
+        precondition(read().choices(for:.battle)[0].reason.hasSuffix("Overtake mode available."))
+        r.seen.16 = 7
+        precondition(!read().overtake)
+        r.pos = 24
+        precondition(RaceSituation.read(r,at:10,goal:.automatic) != nil)
+        r.pos = 6; r.rules26 = 0
         r.formula = 0; r.caution = 1
         precondition(first() == .hold)
         r.caution = 0; r.rain = 1

@@ -33,12 +33,13 @@ struct RaceSituation {
     var frontCar: Int32 = 0, rearCar: Int32 = 0
     var frontTrend: GapChange?, rearTrend: GapChange?
     var caution = false, rain = false, inPit = false
+    var overtake = false // 2026 cars only. Supporting detail, never a trigger.
 
     static func read(_ state: Race, at time: Double, goal: RaceGoal) -> RaceSituation? {
         var r = state
         guard fresh(&r,1,time) != 0, fresh(&r,2,time) != 0,
               r.race != 0, r.active != 0, r.paused == 0, r.red == 0,
-              (1...22).contains(r.pos), r.lap > 0, r.total >= r.lap else { return nil }
+              (1...Int32(MAX_CARS)).contains(r.pos), r.lap > 0, r.total >= r.lap else { return nil }
         var s = RaceSituation(session:r.uid, driver:Int(r.player), lap:Int(r.lap),
                               position:Int(r.pos), total:Int(r.total), goal:goal)
         s.frontCar = r.aheadCar
@@ -48,9 +49,10 @@ struct RaceSituation {
         s.inPit = r.pit != 0
         s.caution = r.caution != 0
         s.rain = r.rain != 0
-        if fresh(&r,7,time) != 0, r.formula == 0, (0...4_000_000).contains(r.energy) {
+        if fresh(&r,7,time) != 0, modernF1(&r) != 0, (0...4_000_000).contains(r.energy) {
             s.charge = Int((r.energy / 40_000).rounded())
         }
+        s.overtake = fresh(&r,16,time) != 0 && r.rules26 != 0 && (r.overtakeAllowed != 0 || r.overtakeActive != 0)
         if fresh(&r,10,time) != 0 {
             s.wing = Int(max(r.leftWing,r.rightWing))
             s.wear = Int(r.wear)
@@ -171,7 +173,8 @@ struct RaceSituation {
             }
             if let ahead {
                 let attack = Advice(.attack,"Use battery on the next straight.",
-                                    "P\(position). \(gap(ahead))s ahead, \(gap(behind))s behind and about \(charge)% ERS.")
+                                    "P\(position). \(gap(ahead))s ahead, \(gap(behind))s behind and about \(charge)% ERS." +
+                                    (overtake ? " Overtake mode available." : ""))
                 if finalLap || goal == .attack { return [attack] }
                 let hold = Advice(.hold,"Hold position for now.",
                                   "Keep an ERS reserve. \(gap(behind))s behind and \(total-lap) laps after this one.")
