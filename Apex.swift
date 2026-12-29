@@ -104,6 +104,7 @@ final class Radio: ObservableObject {
     private var pitStrategy = PitStrategy()
     private var safety = SafetyCarPlan()
     private var cautionRadio = CautionRadio()
+    private var rivals = RivalWatch()
     private var meter = PitLossMeter()
     private var manualLoss = false
     // The answer prepared for a safety car while the race is still green.
@@ -294,6 +295,8 @@ final class Radio: ObservableObject {
         let trends = gapHistory.changes(at:time)
         snapshot.forecast = stint.forecast(race,at:time)
         snapshot.pitAdvice = pitStrategy.assess(race,at:time,lapsLeft:snapshot.forecast?.lapsLeft)
+        snapshot.rivals = RivalWatch.tires(race,at:time)
+        snapshot.rivalStop = rivals.recent(at:time)
         snapshot.safetyCar = safety.advice(race,at:time)
         snapshot.frontTrend = trends.ahead
         snapshot.rearTrend = trends.behind
@@ -405,6 +408,13 @@ final class Radio: ObservableObject {
                 show(call,for:current,at:time)
             }
         }
+        if tacticalCalls, let call = rivals.next(race,plan:safety,at:time,clear:clear,quiet:quiet) {
+            watch.acknowledged(at:time)
+            var answered = current
+            answered.rivalStop = call
+            report(call,for:answered,topic:.rivalStop,usedAI:false)
+            return
+        }
         let canCall = clear && time >= strategyAfter && !quiet && tacticalCalls && !demo
         if let call = watch.observe(current,at:time,clear:canCall) {
             report(call,for:current,topic:.battle,usedAI:false)
@@ -510,6 +520,7 @@ final class Radio: ObservableObject {
         safety = SafetyCarPlan()
         safetyCarPlan = nil
         cautionRadio = CautionRadio()
+        rivals = RivalWatch()
         meter = PitLossMeter()
         manualLoss = false
         stint = Stint()
@@ -648,6 +659,7 @@ final class Radio: ObservableObject {
         stint.observe(race,packet:packet,event:event,at:time)
         pitStrategy.observe(race,packet:packet,event:event,at:time)
         updatePitLoss(packet:packet,at:time)
+        rivals.observe(race,packet:packet,event:event,at:time)
         if Int(race.pitLossMS)/1000 != pitLoss { pitLoss = Int(race.pitLossMS)/1000 }
         if event == CANCEL_CALL || event == FULL_SC || event == VIRTUAL_SC || event == RED_FLAG {
             gapHistory = GapHistory()

@@ -5,7 +5,7 @@ enum RaceGoal: String, CaseIterable, Codable {
 }
 
 enum StrategyTopic: String {
-    case battle, energy, stop, traffic, undercut, overcut, tires, finish, wing, explain, trendAhead, trendBehind, safetyCar
+    case battle, energy, stop, traffic, undercut, overcut, tires, finish, wing, explain, trendAhead, trendBehind, safetyCar, rivals, rivalStop
 }
 
 struct Advice: Equatable {
@@ -30,6 +30,7 @@ struct RaceSituation {
     var ahead, behind, charge, wing, wear, planned: Int?
     var pitAdvice: PitAssessment?
     var forecast: TireForecast?
+    var rivals: Advice?, rivalStop: Advice? // Neighbors' tires, and the call on their latest stop.
     var safetyCar: Advice? // The live call under caution, or the prepared one while green.
     var frontCar: Int32 = 0, rearCar: Int32 = 0
     var frontTrend: GapChange?, rearTrend: GapChange?
@@ -99,6 +100,12 @@ struct RaceSituation {
         if caution || inPit {
             return [Advice(.hold, inPit ? "In the pits. Reassess on exit." : "Wait for green.",
                            "Race strategy is paused until normal racing resumes.")]
+        }
+        if topic == .rivals {
+            return [rivals ?? Advice(.hold,"No rival tire data.","Needs fresh readings for the cars around us.")]
+        }
+        if topic == .rivalStop {
+            return [rivalStop ?? Advice(.hold,"No recent rival stop.","Nobody near us has pitted in the last few seconds.")]
         }
         if topic == .safetyCar {
             return [safetyCar ?? Advice(.hold,"No safety car plan yet.","Needs fresh dry race data.")]

@@ -49,6 +49,16 @@ Apex prepares a decision every lap and says it with the alert: “Safety car. Bo
 - **Pit loss** is measured from any car’s green-flag stop: in-lap plus out-lap minus two of its normal laps. It is remembered for each track. Your own spoken or selected figure takes priority. Until a stop is measured, Apex assumes 22 seconds.
 - **Limits.** A stop under caution is assumed to cost 60% of a green one. That figure is an estimate and needs checking in real races. Rejoin positions assume nobody else stops. There is no call in the wet. Turning off **Proactive tactics** leaves only the plain alert, and the Mac receiver always gives the plain alert.
 
+## Rival pit calls
+
+Apex watches the cars directly ahead and behind and speaks up as they enter the pit lane, if they were within ten seconds of you.
+
+- **Car behind pits.** Within three seconds and with your stop due in the next five laps, expect “Car behind has pitted. Box this lap for hards.” to cover the undercut. Otherwise it is “Stay out” or “No need to cover yet”.
+- **Car ahead pits.** With your stop due, expect “Push now” to use the clear road, or a box call if your tires are at 65% wear.
+- **What tires is he on?** gives compound and age for both neighbors. “Why?” adds stops and how they compare with yours.
+
+Calls wait for a clear moment and are dropped after ten seconds. Quiet mode keeps only the box calls. There are none on lap one or the last lap, during a caution or in the wet, and drive-through and stop-go penalties are ignored. The gap and lap limits are starting estimates. The 58-second strategy demo includes a rival stop at about 8 seconds.
+
 ## How to use these features in a race
 
 - **Tires** reads current wear. **Tire life** estimates full laps until any wheel reaches 65% wear, a planning threshold only. The estimate needs at least three timing line observations on the same set. Each wheel uses its highest wear rate over the last two or three comparable dry laps. Stale, erratic or flat readings, a pit visit, invalid lap, caution or damage change interrupt estimation. For finish questions Apex counts the current lap in full. It cannot predict a puncture or confirm mandatory stops.
