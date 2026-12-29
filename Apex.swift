@@ -93,7 +93,8 @@ final class Radio: ObservableObject {
     }
     @Published private(set) var advice: Advice?
     @Published private(set) var adviceSource = ""
-    @Published private(set) var strategyStatus = ""
+    @Published private(set) var strategyStatus = "" { didSet { statusSince = now } }
+    private var statusSince = 0.0
     // Free races and the season pass. The demo never needs either.
     @Published private(set) var races = FreeRaceShelf().saved
     @Published private(set) var locked = false
@@ -740,6 +741,8 @@ final class Radio: ObservableObject {
             lastIPCheck = time
         }
         diagnostics = "\(count) accepted  ·  \(invalid) incompatible"
+        // A message about a question that is over must not linger.
+        if request == nil, !strategyStatus.isEmpty, time-statusSince >= 6 { strategyStatus = "" }
         expireSignal(time)
         for (key,seen) in peerSeen where time-seen > 6 { releasePeer(key) }
         if last == 0 {
