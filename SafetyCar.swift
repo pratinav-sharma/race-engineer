@@ -112,8 +112,8 @@ struct SafetyCarPlan {
         var r = state
         // The game cycles this packet through all cars, so allow a longer gap.
         guard r.seen.12 > 0, time-r.seen.12 < 15 else { return (false,nil,false) }
-        var sets = (0..<Int32(TYRE_SETS)).map { tyreSetAt(&r,$0) }
-            .filter { $0.available != 0 && $0.fitted == 0 && Self.dry($0.compound) && $0.life > 0 }
+        let all: [TyreSet] = (0..<Int32(TYRE_SETS)).map { tyreSetAt(&r,$0) }
+        var sets = all.filter { $0.available != 0 && $0.fitted == 0 && Self.dry($0.compound) && $0.life > 0 }
         // Dry races normally need two compounds. Change if only one has been used.
         let compounds = Self.dry(r.compound) ? used.union([r.compound]) : used
         if compounds.count == 1 {

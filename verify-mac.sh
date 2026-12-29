@@ -25,7 +25,9 @@ xcrun swiftc -import-objc-header Race.h Stint.swift PitStrategy.swift Conversati
 DerivedData/CommandTests
 xcrun swiftc -import-objc-header Race.h Stint.swift PitStrategy.swift Conversation.swift Strategy.swift Commands.swift Debrief.swift RehearsalTests.swift DerivedData/StrategyRace.o -o DerivedData/RehearsalTests
 DerivedData/RehearsalTests
-xcrun swiftc Voice.swift VoiceTests.swift -o DerivedData/VoiceTests
+xcrun swiftc -D DEBUG -import-objc-header Race.h Stint.swift PitStrategy.swift Conversation.swift Strategy.swift SafetyCar.swift Board.swift RaceCall.swift Debrief.swift Setup.swift PlayerSettings.swift Account.swift TestAccounts.swift CallTests.swift DerivedData/StrategyRace.o -o DerivedData/CallTests
+DerivedData/CallTests
+xcrun swiftc NaturalVoice.swift Voice.swift VoiceTests.swift -o DerivedData/VoiceTests
 DerivedData/VoiceTests
 xcodebuild -project Apex.xcodeproj -scheme Apex -configuration Debug \
   -destination 'generic/platform=iOS' -derivedDataPath "$PWD/DerivedData" \

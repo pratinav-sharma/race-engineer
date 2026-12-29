@@ -1,5 +1,5 @@
 import AVFoundation
-import SwiftUI
+import Combine
 
 final class EngineerVoice: ObservableObject {
     // Match only complete calls. Never replace a changing figure or a longer instruction.
@@ -28,15 +28,34 @@ final class EngineerVoice: ObservableObject {
             refreshPack()
         }
     }
+    @Published var useNatural = UserDefaults.standard.object(forKey: "naturalVoice") as? Bool ?? true {
+        didSet {
+            UserDefaults.standard.set(useNatural, forKey: "naturalVoice")
+            if useNatural { natural.start() }
+        }
+    }
+    let natural: NaturalVoice
+    // Speech being prepared counts as speaking, or the microphone would hear the start of it.
+    private var line: LinePlayer?
+    // The voice whose sample is playing.
+    @Published private(set) var sampling = ""
+    private var generation = 0
     @Published private(set) var voices: [AVSpeechSynthesisVoice] = []
     @Published private(set) var packStatus = ""
     private let synth = AVSpeechSynthesizer()
     private var playing: AVAudioPlayer?
     private var players: [String:AVAudioPlayer] = [:]
 
-    init() { refresh() }
+    init(renderer: LineRenderer? = nil) {
+        natural = NaturalVoice(renderer: renderer, fixedLines: Self.clips.keys.sorted())
+        refresh()
+    }
 
-    var isSpeaking: Bool { synth.isSpeaking || playing?.isPlaying == true }
+    func start() { if useNatural { natural.start() } }
+
+    // A race call, which nothing routine may interrupt. Samples give way to calls.
+    var inCall: Bool { isSpeaking && sampling.isEmpty }
+    var isSpeaking: Bool { line != nil || synth.isSpeaking || playing?.isPlaying == true }
     var current: AVSpeechSynthesisVoice? {
         voices.first { $0.identifier == selected } ?? voices.first ?? AVSpeechSynthesisVoice(language: "en-GB")
     }
@@ -93,12 +112,56 @@ final class EngineerVoice: ObservableObject {
     }
 
     func stop() {
+        stopLine()
         playing?.stop()
         playing = nil
         synth.stopSpeaking(at: .immediate)
     }
 
+    // A short recording in the app, so a voice can be heard before anything is downloaded.
+    static func sample(_ id: String) -> URL? {
+        NaturalSpeaker.all.first { $0.id == id }.flatMap {
+            Bundle.main.url(forResource: "voice-" + $0.name, withExtension: "m4a")
+        }
+    }
+
+    func playSample(_ id: String) {
+        stop()
+        guard let file = Self.sample(id), let clip = try? AVAudioPlayer(contentsOf: file), clip.play() else { return }
+        playing = clip
+        sampling = id
+        let current = generation
+        DispatchQueue.main.asyncAfter(deadline: .now() + clip.duration) { [weak self] in
+            if self?.generation == current { self?.sampling = "" }
+        }
+    }
+
     func speak(_ message: String) throws {
+        guard useNatural && natural.isReady else { speakWithPhone(message); return }
+        stopLine()
+        let current = generation
+        let finished: (Bool) -> Void = { [weak self] whole in
+            guard let self, self.generation == current else { return }
+            self.stopLine()
+            // Repeat the whole call rather than leave half an instruction.
+            if !whole { self.speakWithPhone(message) }
+        }
+        let player = LinePlayer(finished)
+        line = player
+        natural.stream(message, audio: { player.add($0) }) { whole in
+            if whole { player.finish() } else { finished(false) }
+        }
+    }
+
+    private func stopLine() {
+        generation += 1
+        if !sampling.isEmpty { sampling = "" }
+        natural.cancel()
+        line?.stop()
+        line = nil
+    }
+
+    private func speakWithPhone(_ message: String) {
         if usePack, let clip = players[message] {
             clip.currentTime = 0
             if clip.play() {
@@ -109,48 +172,5 @@ final class EngineerVoice: ObservableObject {
         let utterance = AVSpeechUtterance(string: message)
         utterance.voice = current
         synth.speak(utterance)
-    }
-}
-
-struct VoiceSettings: View {
-    @ObservedObject var voice: EngineerVoice
-    let preview: () -> Void
-    @Environment(\.scenePhase) private var phase
-
-    private func label(_ item: AVSpeechSynthesisVoice) -> String {
-        let quality = item.quality == .premium ? "Premium" : item.quality == .enhanced ? "Enhanced" : "Standard"
-        return "\(item.name) · \(item.language) · \(quality)"
-    }
-
-    var body: some View {
-        DisclosureGroup {
-            VStack(alignment: .leading, spacing: 10) {
-                Picker("iPhone voice", selection: $voice.selected) {
-                    Text("Automatic").tag("")
-                    ForEach(voice.voices, id: \.identifier) { item in
-                        Text(label(item)).tag(item.identifier)
-                    }
-                }.pickerStyle(.menu)
-                Text(voice.current.map(label) ?? "System voice")
-                    .font(.caption).foregroundStyle(.secondary)
-                Toggle("Use offline voice pack", isOn: $voice.usePack)
-                if voice.usePack {
-                    Text(voice.packStatus).font(.subheadline)
-                    Text("Put matching MP3s in Files → On My iPhone → Apex → VoicePack. Your iPhone voice handles missing clips and live numbers.")
-                        .font(.caption).foregroundStyle(.secondary)
-                }
-                HStack {
-                    Button("Radio check", action: preview)
-                    Button("Refresh voices") { voice.refresh() }
-                }.buttonStyle(.bordered)
-            }.padding(.top, 8)
-        } label: {
-            Label("Engineer voice", systemImage: "waveform")
-        }
-        #if os(iOS)
-        .onChange(of: phase) { value in
-            if value == .active { voice.refresh() }
-        }
-        #endif
     }
 }
