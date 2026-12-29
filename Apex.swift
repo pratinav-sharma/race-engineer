@@ -55,6 +55,7 @@ final class Radio: ObservableObject {
         didSet {
             pauseMic()
             prompt = ""
+            resumeMic = false
             permissionGeneration += 1
             let token = permissionGeneration
             authorizing = handsFree
@@ -93,6 +94,12 @@ final class Radio: ObservableObject {
     @Published private(set) var advice: Advice?
     @Published private(set) var adviceSource = ""
     @Published private(set) var strategyStatus = ""
+    // Free races and the season pass. The demo never needs either.
+    @Published private(set) var races = FreeRaceShelf().saved
+    @Published private(set) var locked = false
+    var pass = PassState.unknown { didSet { updateLock() } }
+    private var resumeMic = false
+    private var session: UInt64 = 0
     private var liveReport = Debrief()
     private var demoReport = Debrief()
     @Published private(set) var report = Debrief.loadLatest()
@@ -194,6 +201,7 @@ final class Radio: ObservableObject {
         } catch { note = error.localizedDescription }
     }
     func answer(_ kind: Int32, urgent: Bool) {
+        guard !locked else { return }
         var buf = [CChar](repeating: 0, count: 256)
         let time = now
         if radioLine(&race,kind,time,&buf,256) > 0 {
@@ -208,7 +216,7 @@ final class Radio: ObservableObject {
         }
     }
     private func canListen(_ time: Double) -> Bool {
-        handsFree && !authorizing && timer != nil && UIApplication.shared.applicationState == .active &&
+        handsFree && !locked && !authorizing && timer != nil && UIApplication.shared.applicationState == .active &&
         race.race != 0 && race.paused == 0 && fresh(&race,1,time) != 0 && fresh(&race,2,time) != 0
     }
 
@@ -285,7 +293,7 @@ final class Radio: ObservableObject {
     }
 
     private func situation(at time: Double) -> RaceSituation? {
-        guard var snapshot = RaceSituation.read(race,at:time,goal:raceGoal) else { return nil }
+        guard !locked, var snapshot = RaceSituation.read(race,at:time,goal:raceGoal) else { return nil }
         let trends = gapHistory.changes(at:time)
         snapshot.forecast = stint.forecast(race,at:time)
         snapshot.pitAdvice = pitStrategy.assess(race,at:time,lapsLeft:snapshot.forecast?.lapsLeft)
@@ -430,6 +438,7 @@ final class Radio: ObservableObject {
         let finished = liveReport.finished
         liveReport.observe(race,packet:packet,event:event,at:time)
         guard packet == 2 else { return }
+        if pass == .needed { changeRaces { $0.count(liveReport,in:race.uid,of:Int(race.total)) } }
         if prior != liveReport.session || driver != liveReport.player {
             report = liveReport
         }
@@ -441,6 +450,38 @@ final class Radio: ObservableObject {
             snapshot.saveLatest()
         }
     }
+
+    // Works on a copy, because this runs on every packet and rarely changes anything.
+    private func changeRaces(_ change: (inout FreeRaces) -> Bool) {
+        var next = races
+        guard change(&next) else { return }
+        races = next
+        FreeRaceShelf().keep(next)
+    }
+
+    // A race that has begun is never stopped, so only a session the free races don't
+    // cover is locked. The last session still counts while the signal is lost.
+    private func updateLock() {
+        if pass == .held, !demo { changeRaces { $0.pay(for:session) } }
+        let next = pass == .needed && !demo && !races.covers(session)
+        guard next != locked else { return }
+        locked = next
+        if next {
+            let mic = handsFree || resumeMic
+            silence()
+            resetStrategy()
+            handsFree = false
+            resumeMic = mic
+        } else if resumeMic && !demo { handsFree = true }
+    }
+
+    #if DEBUG
+    func setFreeRaces(_ races: FreeRaces) {
+        self.races = races
+        FreeRaceShelf().keep(races)
+        updateLock()
+    }
+    #endif
 
     // The last real race, even while a demo is on screen.
     var savedReport: Debrief {
@@ -498,6 +539,7 @@ final class Radio: ObservableObject {
         strategyDemo = simulated && strategy
         demo = simulated
         demoReport = Debrief()
+        updateLock()
         if !simulated && !liveReport.hasData { liveReport = Debrief.loadLatest() }
         report = simulated ? demoReport : liveReport
         transcript = []
@@ -617,6 +659,8 @@ final class Radio: ObservableObject {
             if capture.count >= 65536 { flushCapture() }
             if savedBytes >= 256000000 { save() }
         }
+        if !demo && session != race.uid { session = race.uid; updateLock() }
+        guard !locked else { return true }
         let packet = Int(data[data.startIndex+6])
         updateReport(packet:packet,event:event,at:time)
         stint.observe(race,packet:packet,event:event,at:time)
@@ -660,6 +704,12 @@ final class Radio: ObservableObject {
             status = demo ? "Demo complete" : state
             board = Board()
             updateCall(time)
+            return
+        }
+        if locked {
+            pendingLap = nil
+            board = Board(race,time,trends:(nil,nil))
+            status = "Season pass needed"
             return
         }
         deliver(0,at:time)

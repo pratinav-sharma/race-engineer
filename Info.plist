@@ -10,6 +10,12 @@
 	<false/>
 	<key>ApexAccountApple</key>
 	<false/>
+	<key>ApexPassOn</key>
+	<false/>
+	<key>ApexTermsURL</key>
+	<string>https://www.apple.com/legal/internet-services/itunes/dev/stdeula/</string>
+	<key>ApexPrivacyURL</key>
+	<string></string>
 	<key>LSSupportsOpeningDocumentsInPlace</key>
 	<true/>
 	<key>NSLocalNetworkUsageDescription</key>

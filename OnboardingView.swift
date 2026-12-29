@@ -6,6 +6,7 @@ import UIKit
 struct OnboardingView: View {
     @ObservedObject var radio: Radio
     @ObservedObject var account: AccountStore
+    var free: Int?
     var start: SetupStep?
     let finish: () -> Void
 
@@ -284,6 +285,14 @@ struct OnboardingView: View {
             CheckMark().padding(.top,60)
             HeadlineText(text:"\(device.rawValue) connected",largest:72).frame(height:140)
             if live { note("Format \(String(radio.board.season)). \(radio.board.position), lap \(radio.board.lap).") }
+            if let free, free > 0 {
+                Panel {
+                    RacePips(left:free)
+                    Text(free == FreeRaces.limit ? "3 free races, everything unlocked" : free == 1 ? "1 free race left" : "\(free) free races left").font(.text(17,.bold))
+                    Text("No card needed. A race counts once you pass half distance. Practice, qualifying and the demo don’t use one up.")
+                        .font(.text(14)).foregroundColor(Palette.muted)
+                }
+            }
             if !radio.handsFree {
                 Panel {
                     Text("Talk to your engineer while you drive").font(.text(17,.bold))
