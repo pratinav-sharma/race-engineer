@@ -44,7 +44,11 @@ struct RadioView: View {
                     }
                     Button("Tire life") { radio.askStrategy(.tires) }.buttonStyle(QuietButton(fill:true))
                     Button("Safety car") { radio.askStrategy(.safetyCar) }.buttonStyle(QuietButton(fill:true))
+                    Button("Rival tires") { radio.askStrategy(.rivals) }.buttonStyle(QuietButton(fill:true))
                 }.disabled(!b.connected || radio.locked)
+                if !radio.strategyStatus.isEmpty {
+                    Text(radio.strategyStatus).font(.text(14)).foregroundColor(Palette.muted)
+                }
             }
             VStack(alignment:.leading,spacing:8) {
                 SectionLabel("Recent calls")
@@ -71,6 +75,7 @@ struct RadioView: View {
                         Text("“Gap behind”, “Tires”, “Pit plan”, “Last lap”")
                         Text("“Should I push?” then “Why?”")
                         Text("“Am I catching him?” or “Is the car behind closing?”")
+                        Text("“What if there’s a safety car?” or “What tires is he on?”")
                         Text("“Tire life” or “Can we make it to the end?”")
                         Text("“Pit loss twenty seconds” then “Undercut”")
                         Text("“Protect position” or “Reset strategy”")

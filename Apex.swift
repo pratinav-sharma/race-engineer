@@ -93,7 +93,8 @@ final class Radio: ObservableObject {
     }
     @Published private(set) var advice: Advice?
     @Published private(set) var adviceSource = ""
-    @Published private(set) var strategyStatus = ""
+    @Published private(set) var strategyStatus = "" { didSet { statusSince = now } }
+    private var statusSince = 0.0
     // Free races and the season pass. The demo never needs either.
     @Published private(set) var races = FreeRaceShelf().saved
     @Published private(set) var locked = false
@@ -740,6 +741,8 @@ final class Radio: ObservableObject {
             lastIPCheck = time
         }
         diagnostics = "\(count) accepted  ·  \(invalid) incompatible"
+        // A message about a question that is over must not linger.
+        if request == nil, !strategyStatus.isEmpty, time-statusSince >= 6 { strategyStatus = "" }
         expireSignal(time)
         for (key,seen) in peerSeen where time-seen > 6 { releasePeer(key) }
         if last == 0 {
@@ -765,7 +768,9 @@ final class Radio: ObservableObject {
     }
     // What the race screen shows. Speech keeps its own timing and cooldowns.
     private func updateCall(_ time: Double) {
-        let next = callTracker.observe(board,situation:situation(at:time),advice:advice,pit:pitAssessment,
+        // An answer to a question must not take a standing box order off the race screen.
+        let order = tacticalCalls && !locked ? rivals.standing(race) : nil
+        let next = callTracker.observe(board,situation:situation(at:time),advice:order ?? advice,pit:pitAssessment,
                                        forecast:tireForecast,tactics:tacticalCalls,demo:demo,at:time)
         if call != next { call = next }
     }
