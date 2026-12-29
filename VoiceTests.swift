@@ -5,11 +5,17 @@ private final class FakeRenderer: LineRenderer, @unchecked Sendable {
     var delay = 0.0
     var fails = false
     private(set) var lines: [String] = []
-    var breaks = false
+    var breaks = 0
+    var offline = false
+    private(set) var discards = 0
+    @MainActor func discard() async throws {
+        if offline { throw CancellationError() }
+        discards += 1
+    }
     private(set) var checks: [Bool] = []
     @MainActor func prepare(verify: Bool, _ progress: @escaping @Sendable (Double) -> Void) async throws {
         checks.append(verify)
-        if breaks { throw CancellationError() }
+        if breaks > 0 { breaks -= 1; throw CancellationError() }
         progress(1)
     }
     var stalls = false
@@ -119,16 +125,28 @@ private final class FakeRenderer: LineRenderer, @unchecked Sendable {
         let failed = await answer(voice, "Lap 17.")
         precondition(failed == nil)
 
-        // A load that fails has its files checked on the next try.
+        // A voice that fails once loads again from the same files.
         precondition(fake.checks == [true])
+        let shaky = FakeRenderer()
+        shaky.breaks = 1
+        let second = NaturalVoice(renderer: shaky, fixedLines: [], store: store, retryDelay: 0)
+        second.start()
+        try await settle { second.isReady }
+        precondition(shaky.checks == [false,false] && shaky.discards == 0)
+
+        // Failing twice means damage. The files go only once a new copy can be fetched.
         let broken = FakeRenderer()
-        broken.breaks = true
-        let later = NaturalVoice(renderer: broken, fixedLines: [], store: store)
-        later.start()
-        try await settle { later.state == .failed }
-        broken.breaks = false
+        broken.breaks = 2
+        broken.offline = true
+        let later = NaturalVoice(renderer: broken, fixedLines: [], store: store, retryDelay: 0)
+        later.load()
+        try await settle { later.state == .failed && broken.checks.count == 2 }
+        later.load()
+        try await Task.sleep(nanoseconds: 100_000_000)
+        precondition(later.state == .failed && broken.discards == 0 && broken.checks == [false,false])
+        broken.offline = false
         later.load()
         try await settle { later.isReady }
-        precondition(broken.checks == [false,true])
+        precondition(broken.discards == 1 && broken.checks == [false,false,true])
     }
 }

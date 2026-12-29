@@ -8,6 +8,8 @@ protocol LineRenderer: AnyObject, Sendable {
     // Loads the voice, downloading what is missing. Progress runs from 0 to 1. With `verify`,
     // the files on the iPhone may be incomplete and must be checked first.
     func prepare(verify: Bool, _ progress: @escaping @Sendable (Double) -> Void) async throws
+    // Deletes the voice, but only if a new copy can be fetched right now.
+    func discard() async throws
     // Mono samples at NaturalVoice.sampleRate.
     func stream(_ line: String, voice: String, _ audio: @escaping @MainActor ([Float]) -> Void) async throws
 }
@@ -68,8 +70,12 @@ final class NaturalVoice: ObservableObject {
     private var current: Task<Void,Never>?
     private var warming: Task<Void,Never>?
     private var monitor: NWPathMonitor?
+    // Loads that failed in a row since the app opened. After two, the files are taken as damaged.
+    private var failures = 0
+    private let retryDelay: Double
 
-    init(renderer: LineRenderer?, fixedLines: [String], store: UserDefaults = .standard) {
+    init(renderer: LineRenderer?, fixedLines: [String], store: UserDefaults = .standard, retryDelay: Double = 2) {
+        self.retryDelay = retryDelay
         self.renderer = renderer
         self.fixedLines = fixedLines
         self.store = store
@@ -84,7 +90,7 @@ final class NaturalVoice: ObservableObject {
     func start() {
         if state == .failed { state = .waiting }
         guard state == .waiting, monitor == nil else { return }
-        if store.bool(forKey: Self.installedKey) { load(); return }
+        if store.bool(forKey: Self.installedKey) && failures < 2 { load(); return }
         let monitor = NWPathMonitor()
         self.monitor = monitor
         monitor.pathUpdateHandler = { [weak self] path in
@@ -99,23 +105,32 @@ final class NaturalVoice: ObservableObject {
         monitor?.cancel()
         monitor = nil
         let installed = store.bool(forKey: Self.installedKey)
-        state = installed ? .loading : .downloading(0)
+        let replace = installed && failures > 1
+        state = installed && !replace ? .loading : .downloading(0)
         Task { @MainActor [weak self] in
             do {
-                try await renderer.prepare(verify: !installed) { value in
+                if replace {
+                    try await renderer.discard()
+                    self?.store.removeObject(forKey: Self.installedKey)
+                }
+                try await renderer.prepare(verify: !installed || replace) { value in
                     DispatchQueue.main.async {
                         guard let self, case .downloading = self.state else { return }
                         self.state = value < 1 ? .downloading(value) : .loading
                     }
                 }
                 guard let self else { return }
+                self.failures = 0
                 self.store.set(true, forKey: Self.installedKey)
                 self.state = .ready
                 self.warm()
             } catch {
-                // A damaged file would fail every time, so check them all on the next try.
-                self?.store.removeObject(forKey: Self.installedKey)
-                self?.state = .failed
+                guard let self else { return }
+                self.failures += 1
+                // One failure may be a passing one, such as low memory, so keep the files and try again.
+                if installed && self.failures == 1 { try? await Task.sleep(nanoseconds: UInt64(self.retryDelay*1e9)) }
+                self.state = .failed
+                if installed && self.failures == 1 { self.load() }
             }
         }
     }

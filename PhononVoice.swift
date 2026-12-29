@@ -12,14 +12,26 @@ final class PhononVoice: LineRenderer {
         try await engine.initialize { progress($0.fractionCompleted) }
     }
 
-    // FluidAudio takes a pack with this file and a few others as complete, even if the download
-    // stopped before the model weights. Without it, every file is checked and only gaps are fetched.
-    private static func recheck() throws {
-        let marker = try TtsCacheDirectory.ensure()
+    private static func pack() throws -> URL {
+        try TtsCacheDirectory.ensure()
             .appendingPathComponent(PocketTtsConstants.defaultModelsSubdirectory)
             .appendingPathComponent(Repo.pocketTts.folderName)
             .appendingPathComponent(PocketTtsSmallModel.phonon31m.repoSubdirectory)
-            .appendingPathComponent("arch.json")
+    }
+
+    // FluidAudio keeps any finished file, even a damaged one, so a repair has to start over.
+    func discard() async throws {
+        let source = URL(string: "https://huggingface.co/api/models/FluidInference/pocket-tts-coreml")!
+        let (_, response) = try await URLSession.shared.data(for: URLRequest(url: source, cachePolicy: .reloadIgnoringLocalCacheData, timeoutInterval: 15))
+        guard (response as? HTTPURLResponse)?.statusCode == 200 else { throw URLError(.badServerResponse) }
+        let pack = try Self.pack()
+        if FileManager.default.fileExists(atPath: pack.path) { try FileManager.default.removeItem(at: pack) }
+    }
+
+    // FluidAudio takes a pack with this file and a few others as complete, even if the download
+    // stopped before the model weights. Without it, every file is checked and only gaps are fetched.
+    private static func recheck() throws {
+        let marker = try pack().appendingPathComponent("arch.json")
         if FileManager.default.fileExists(atPath: marker.path) { try FileManager.default.removeItem(at: marker) }
     }
 
