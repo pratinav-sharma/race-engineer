@@ -83,6 +83,7 @@ struct SafetyCarPlan {
         let driver, lap, stops: Int32
         let planned: Int?
         let lastLap: Int? // Final lap the current set should complete.
+        let fitted, compound: Int32 // The lap this set went on, and what it is.
     }
     private var green: Green?
     private var used = [Int32:Set<Int32>]() // Dry compounds run, by the stops made before them.
@@ -100,7 +101,15 @@ struct SafetyCarPlan {
         var r = state
         if let old = green, old.session != r.uid || old.driver != r.player { self = SafetyCarPlan() }
         // A flashback undoes later stints but not the ones already run.
-        if let old = green, r.lap < old.lap || r.stops < old.stops { green = nil }
+        if let old = green {
+            // A red flag allows new tires without a stop being counted. Nothing is owed after that.
+            let changed = r.pit == 0 && fresh(&r,7,time) != 0 && (r.compound != old.compound || r.lap-r.age > old.fitted+1)
+            if r.stops < old.stops || changed { green = nil }
+            else if r.lap < old.lap {
+                green = Green(session:old.session,driver:old.driver,lap:r.lap,stops:old.stops,planned:old.planned,
+                              lastLap:nil,fitted:old.fitted,compound:old.compound)
+            }
+        }
         used = used.filter { $0.key <= r.stops }
         // In the lane the stop count and the compound can disagree.
         if r.pit == 0, fresh(&r,7,time) != 0, Self.dry(r.compound) { used[r.stops,default:[]].insert(r.compound) }
@@ -108,7 +117,16 @@ struct SafetyCarPlan {
         // Early in a lap the wear forecast can drop out. Keep the last one for this set.
         let kept = green?.stops == r.stops ? green?.lastLap : nil
         green = Green(session:r.uid,driver:r.player,lap:r.lap,stops:r.stops,planned:owed(r),
-                      lastLap:lapsLeft.map { Int(r.lap)+$0-1 } ?? kept)
+                      lastLap:lapsLeft.map { Int(r.lap)+$0-1 } ?? kept,
+                      fitted:max(green?.fitted ?? Int32.min,r.lap-r.age),compound:r.compound)
+    }
+
+    // Dry races normally need two compounds.
+    func needsChange(_ r: Race) -> Bool { compounds(r).count == 1 }
+    private func compounds(_ r: Race) -> Set<Int32> {
+        var all = used.values.reduce(into:Set<Int32>()) { $0.formUnion($1) }
+        if Self.dry(r.compound) { all.insert(r.compound) }
+        return all
     }
 
     // The planned stop, including one whose lap has gone by without it. The game
@@ -127,9 +145,8 @@ struct SafetyCarPlan {
         guard r.seen.12 > 0, time-r.seen.12 < 15 else { return (false,nil,false) }
         let all: [TyreSet] = (0..<Int32(TYRE_SETS)).map { tyreSetAt(&r,$0) }
         var sets = all.filter { $0.available != 0 && $0.fitted == 0 && Self.dry($0.compound) && $0.life > 0 }
-        // Dry races normally need two compounds. Change if only one has been used.
-        var compounds = used.values.reduce(into:Set<Int32>()) { $0.formUnion($1) }
-        if Self.dry(r.compound) { compounds.insert(r.compound) }
+        // Change compound if only one has been used.
+        let compounds = compounds(r)
         if compounds.count == 1 {
             let other = sets.filter { !compounds.contains($0.compound) }
             if !other.isEmpty { sets = other }
@@ -195,10 +212,13 @@ struct SafetyCarPlan {
         }
 
         guard after >= 1 else { return stay("Final lap.") }
-        let overdue = planned.map { $0 <= Int(r.lap) } ?? false
+        let overdue = planned.map { $0 <= Int(r.lap) && boxLap(r) == Int(r.lap) } ?? false
         if live && r.returning != 0 && !overdue { return stay("Racing is about to resume. A stop now costs close to full time.") }
         if choice.known && choice.compound == nil { return stay("No spare dry tires available.") }
         let worn = (wear ?? 0) >= Self.wornOut
+
+        guard boxLap(r) < Int(r.total) else { return stay("Too late to stop before the final lap.") }
+        guard after >= 3 || (planned != nil && needsChange(r)) else { return stay("Too few laps left to use new tires.") }
 
         if let planned {
             let near = planned-Int(r.lap) <= Self.nearWindow
@@ -211,7 +231,6 @@ struct SafetyCarPlan {
             }
             return stay("Too early. The planned stop is lap \(planned) and no spare set is confirmed to reach the finish.")
         }
-        guard after >= 3 else { return stay("Too few laps left to use new tires.") }
         // One lap short is within the error of the forecast, and caution laps are gentle.
         if worn || known?.lastLap.map({ $0 < Int(r.total)-1 }) == true {
             return box("These tires are not expected to reach the finish.")

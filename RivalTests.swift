@@ -85,7 +85,7 @@ import Foundation
         // The planned lap went by without the stop, so it still needs covering.
         var plan = SafetyCarPlan(), late = race(100)
         plan.observe(late,lapsLeft:nil,at:100)
-        late.lap = 13
+        late.lap = 13; late.age = 12
         plan.observe(late,lapsLeft:nil,at:100)
         precondition(plan.owed(late) == 12)
         s.caution = true

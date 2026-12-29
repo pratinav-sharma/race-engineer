@@ -99,7 +99,7 @@ struct RivalWatch {
         let tires = spare.compound.map { " for " + SafetyCarPlan.name($0) } ?? ""
         let due = planned.map { $0-Int(r.lap) <= coverWindow } ?? false
         // Stopping early only works if the new set lasts, or the stop was imminent anyway.
-        let ready = due && lap < Int(r.total) && !(spare.known && spare.compound == nil) &&
+        let ready = due && lap < Int(r.total) && (after >= 3 || plan.needsChange(r)) && !(spare.known && spare.compound == nil) &&
             (spare.covers || planned.map { $0-Int(r.lap) <= 2 } ?? false)
 
         func order(_ why: String) -> (Advice,Box?) {

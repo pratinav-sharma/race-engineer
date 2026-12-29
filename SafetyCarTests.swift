@@ -89,9 +89,9 @@ import Foundation
             var late = race()
             plan = SafetyCarPlan()
             plan.observe(late,lapsLeft:nil,at:99)
-            late.lap = 13; late.ideal = ideal
+            late.lap = 13; late.age = 12; late.ideal = ideal
             plan.observe(late,lapsLeft:nil,at:100)
-            late.lap = 14
+            late.lap = 14; late.age = 13
             plan.observe(late,lapsLeft:nil,at:100)
             late.caution = 1
             precondition(plan.advice(late,at:100)!.call == "Box this lap for softs.")
@@ -107,6 +107,32 @@ import Foundation
         dropped.ideal = 0
         plan.observe(dropped,lapsLeft:nil,at:100)
         precondition(plan.owed(dropped) == nil)
+
+        // A flashback keeps the missed stop. New tires under a red flag settle it.
+        for red in [false,true] {
+            var r = race()
+            plan = SafetyCarPlan()
+            plan.observe(r,lapsLeft:nil,at:99)
+            r.lap = 14; r.age = 13
+            plan.observe(r,lapsLeft:nil,at:100)
+            r.lap = 13
+            if red { r.age = 1 } else { plan.observe(r,lapsLeft:nil,at:100); r.age = 12 }
+            plan.observe(r,lapsLeft:nil,at:100)
+            precondition(plan.owed(r) == (red ? nil : 12))
+        }
+
+        // Near the finish, only the compound rule is worth a stop.
+        for (stops,move) in [(Int32(0),Advice.Move.box),(1,.stayOut)] {
+            var r = race()
+            plan = SafetyCarPlan()
+            if stops == 1 { r.compound = 18; plan.observe(r,lapsLeft:nil,at:100); r.compound = 17; r.stops = 1 }
+            r.lap = 18; r.age = 17; r.ideal = 18
+            plan.observe(r,lapsLeft:nil,at:100)
+            r.caution = 1
+            precondition(plan.advice(r,at:100)!.move == move)
+            r.lap = 19; r.lapDistance = 4800
+            precondition(plan.advice(r,at:100)!.move == .stayOut)
+        }
 
         // New tires are not changed early, unless the next stop is close.
         precondition(call(green:{ $0.age = 1; $0.ideal = 18 })!.reason.contains("nearly new"))

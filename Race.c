@@ -141,6 +141,8 @@ static int laps(Race *r,const uint8_t *p,int index,double now){
     if(rears!=1)r->behindCar=r->behind=0;
     // Freeze only the pre-stop target. A new target can arrive while still in pit lane.
     if(!pit&&(r->pit||(prev>0&&a[35]>r->stops)))r->blocked=r->ideal?r->ideal:-1;
+    // A flashback to before the stop means it is still to come.
+    if(a[35]<r->stops)r->blocked=0;
     updatePlan(r);
     r->stops=a[35];
     if(r->lap<prev){

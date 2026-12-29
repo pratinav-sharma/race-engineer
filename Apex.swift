@@ -423,7 +423,8 @@ final class Radio: ObservableObject {
             report(call,for:answered,topic:.rivalStop,usedAI:false)
             return
         }
-        let canCall = clear && time >= strategyAfter && !quiet && tacticalCalls && !demo
+        let canCall = clear && time >= strategyAfter && !quiet && tacticalCalls && !demo &&
+                      rivals.standing(race) == nil
         if let call = watch.observe(current,at:time,clear:canCall) {
             report(call,for:current,topic:.battle,usedAI:false)
         }
