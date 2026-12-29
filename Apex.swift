@@ -55,6 +55,7 @@ final class Radio: ObservableObject {
         didSet {
             pauseMic()
             prompt = ""
+            resumeMic = false
             permissionGeneration += 1
             let token = permissionGeneration
             authorizing = handsFree
@@ -96,7 +97,8 @@ final class Radio: ObservableObject {
     // Free races and the season pass. The demo never needs either.
     @Published private(set) var races = FreeRaceShelf().saved
     @Published private(set) var locked = false
-    var passRequired = false { didSet { updateLock() } }
+    var pass = PassState.unknown { didSet { updateLock() } }
+    private var resumeMic = false
     private var session: UInt64 = 0
     private var liveReport = Debrief()
     private var demoReport = Debrief()
@@ -436,7 +438,7 @@ final class Radio: ObservableObject {
         let finished = liveReport.finished
         liveReport.observe(race,packet:packet,event:event,at:time)
         guard packet == 2 else { return }
-        if passRequired, races.count(liveReport,of:Int(race.total)) { FreeRaceShelf().keep(races) }
+        if pass == .needed { changeRaces { $0.count(liveReport,in:race.uid,of:Int(race.total)) } }
         if prior != liveReport.session || driver != liveReport.player {
             report = liveReport
         }
@@ -449,13 +451,28 @@ final class Radio: ObservableObject {
         }
     }
 
+    // Works on a copy, because this runs on every packet and rarely changes anything.
+    private func changeRaces(_ change: (inout FreeRaces) -> Bool) {
+        var next = races
+        guard change(&next) else { return }
+        races = next
+        FreeRaceShelf().keep(next)
+    }
+
     // A race that has begun is never stopped, so only a session the free races don't
     // cover is locked. The last session still counts while the signal is lost.
     private func updateLock() {
-        let next = passRequired && !demo && !races.covers(session)
+        if pass == .held, !demo { changeRaces { $0.pay(for:session) } }
+        let next = pass == .needed && !demo && !races.covers(session)
         guard next != locked else { return }
         locked = next
-        if next { silence(); resetStrategy(); handsFree = false }
+        if next {
+            let mic = handsFree || resumeMic
+            silence()
+            resetStrategy()
+            handsFree = false
+            resumeMic = mic
+        } else if resumeMic && !demo { handsFree = true }
     }
 
     #if DEBUG

@@ -19,6 +19,7 @@ import StoreKit
     let testing: Bool
     private var products = [Product]()
     private var updates: Task<Void,Never>?
+    private var checks = 0
     private static let testKey = "test.pass"
 
     init() {
@@ -32,7 +33,8 @@ import StoreKit
     }
 
     // Unknown is treated as paid, so nobody is stopped while the App Store is checked.
-    var required: Bool { on && checked && !active }
+    var required: Bool { state == .needed }
+    var state: PassState { !on || !checked ? .unknown : active ? .held : .needed }
 
     func start() async {
         guard on, updates == nil else { return }
@@ -50,6 +52,8 @@ import StoreKit
 
     func check() async {
         guard on else { return }
+        checks += 1
+        let turn = checks
         if testing {
             active = UserDefaults.standard.bool(forKey:Self.testKey)
         } else {
@@ -59,6 +63,8 @@ import StoreKit
                     found = true
                 }
             }
+            // A purchase or a newer check has already answered.
+            guard turn == checks else { return }
             active = found
         }
         checked = true
@@ -77,15 +83,18 @@ import StoreKit
     }
 
     func buy(_ plan: Plan) async {
-        await attempt("The purchase didn’t go through. You haven’t been charged. Try again in a moment.") {
+        await attempt("The purchase didn’t finish. If you were charged, tap Restore purchases.") {
             if self.testing {
                 try await Task.sleep(nanoseconds:600_000_000)
                 UserDefaults.standard.set(true,forKey:Self.testKey)
+                self.unlock()
                 return
             }
             guard let product = self.product(plan) else { throw CancellationError() }
             switch try await product.purchase() {
-            case .success(.verified(let transaction)): await transaction.finish()
+            case .success(.verified(let transaction)):
+                self.unlock()
+                await transaction.finish()
             case .success(.unverified): throw CancellationError()
             case .pending: self.problem = "Waiting for approval. Your pass starts as soon as it’s approved."
             case .userCancelled: break
@@ -113,7 +122,12 @@ import StoreKit
         problem = ""
         defer { busy = false }
         do { try await work() } catch { problem = failure }
-        await check()
+    }
+
+    private func unlock() {
+        checks += 1
+        active = true
+        checked = true
     }
 
     #if DEBUG
@@ -143,7 +157,8 @@ struct FreeRaceShelf {
 
     func keep(_ races: FreeRaces) {
         guard let data = try? JSONEncoder().encode(races) else { return }
-        SecItemDelete(slot as CFDictionary)
+        // Update in place, so a failure leaves the old count.
+        guard SecItemUpdate(slot as CFDictionary,[kSecValueData as String:data] as CFDictionary) == errSecItemNotFound else { return }
         var item = slot
         item[kSecValueData as String] = data
         item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly

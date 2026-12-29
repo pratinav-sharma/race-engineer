@@ -30,7 +30,7 @@ struct OfferView: View {
                     }
                 }.padding(.horizontal,20).padding(.vertical,12)
             }
-            if let prices = pass.prices { footer(prices) }
+            footer
         }
         .font(.text(15)).foregroundColor(Palette.white)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
@@ -65,14 +65,17 @@ struct OfferView: View {
             Perforation().stroke(Palette.edge,style:StrokeStyle(lineWidth:2,dash:[7,6]))
                 .frame(height:2).padding(.horizontal,20).offset(y:-Ticket.stub).accessibilityHidden(true)
         }
-        .accessibilityElement(children:.combine)
+        .accessibilityElement(children:.combine).accessibilityRemoveTraits(.isHeader)
     }
 
-    private func footer(_ prices: PassPrices) -> some View {
+    // Restoring has to work even when the prices can’t load.
+    private var footer: some View {
         VStack(spacing:4) {
-            Button(pass.busy ? "One moment" : "Get the year for \(prices.yearly)") { Task { await pass.buy(.yearly) } }
-                .buttonStyle(PrimaryButton())
-            Button("or \(prices.monthly) a month") { Task { await pass.buy(.monthly) } }.buttonStyle(LinkButton())
+            if let prices = pass.prices {
+                Button(pass.busy ? "One moment" : "Get the year for \(prices.yearly)") { Task { await pass.buy(.yearly) } }
+                    .buttonStyle(PrimaryButton())
+                Button("or \(prices.monthly) a month") { Task { await pass.buy(.monthly) } }.buttonStyle(LinkButton())
+            }
             Text(pass.testing ? "Test build: nothing is charged." : "Renews until you cancel in your Apple Account.")
                 .font(.text(13)).foregroundColor(Palette.muted)
             HStack(spacing:14) {

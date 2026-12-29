@@ -21,7 +21,7 @@ Player accounts are built but not live yet. When you run from Xcode, sign in wit
 Players get 3 free races with everything unlocked, then a season pass at $19.99 a year or $2.99 a month.
 
 - **What counts:** a race, once Apex has covered half of its laps. The demo, practice, qualifying and failed connections never count, and reconnecting to the same race doesn't count twice.
-- **Never mid-race:** a race that uses the last free one runs to its end. The next live session shows **Free races done**. Debriefs and the demo stay free.
+- **Never mid-race:** a race that uses the last free one runs to its end. The next live session shows **Free races done**. A race started with a pass also finishes if the pass ends midway. Debriefs and the demo stay free.
 - **Reinstalling** doesn't reset the count, because it is kept in the iPhone's Keychain. A different iPhone starts with 3.
 
 `ApexPassOn` in Info.plist is the switch, and it is off. With it off, a release build has no limit. A build run from Xcode uses a stand-in for the App Store: the same screens and rules, and nothing is charged. **Test build: start over with 3 free races** on the connection page resets it.

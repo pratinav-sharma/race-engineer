@@ -71,14 +71,20 @@ struct Dashboard: View {
         .task { save() }
         .task {
             await pass.start()
-            radio.passRequired = pass.required
+            radio.pass = pass.state
         }
-        .onChange(of:pass.required) { radio.passRequired = $0 }
+        .onChange(of:pass.state) { radio.pass = $0 }
         .onChange(of:pass.active) { active in
             guard active, stage == .offer else { return }
             Haptics.success()
             show(.race)
         }
+    }
+
+    // The count waits for the end of a race, because the last one is used up at half distance.
+    private var free: Int? {
+        guard pass.required, !radio.demo, radio.report.finished || !radio.board.connected else { return nil }
+        return radio.races.left
     }
 
     private func save() {
@@ -99,7 +105,7 @@ struct Dashboard: View {
     private func select(_ next: Tab) {
         guard next != tab else { return }
         // Offered once by itself, after the player has read their last free debrief.
-        if tab == .debrief, pass.required, radio.races.left == 0, !radio.demo, !offered {
+        if tab == .debrief, let free, free == 0, !offered {
             offered = true
             tab = next
             show(.offer)
@@ -121,7 +127,7 @@ struct Dashboard: View {
         case .strategy: StrategyView(radio:radio)
         case .radio: RadioView(radio:radio)
         case .debrief: DebriefView(report:radio.report,demo:radio.demo,synced:account.signedIn,
-                                    free:pass.required && !radio.demo ? radio.races.left : nil,prices:pass.prices,offer:{ show(.offer) })
+                                    free:free,prices:pass.prices,offer:{ show(.offer) })
         }
     }
 
