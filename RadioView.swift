@@ -11,6 +11,7 @@ struct RadioView: View {
         Question.allCases.filter { $0 != .overtake || !b.overtake.isEmpty }
     }
     private var mic: (title: String, detail: String) {
+        if radio.locked { return ("Radio off","Your free races are done. It returns with the season pass.") }
         if !radio.handsFree { return ("Mic off","Turn on hands-free to talk while you drive") }
         if radio.authorizing { return ("Checking permissions","Allow the microphone and speech recognition") }
         if radio.listening { return ("Mic active",radio.noisyRoom ? "Say “Engineer” first" : "Try “battery”") }
@@ -43,7 +44,7 @@ struct RadioView: View {
                     }
                     Button("Tire life") { radio.askStrategy(.tires) }.buttonStyle(QuietButton(fill:true))
                     Button("Safety car") { radio.askStrategy(.safetyCar) }.buttonStyle(QuietButton(fill:true))
-                }.disabled(!b.connected)
+                }.disabled(!b.connected || radio.locked)
             }
             VStack(alignment:.leading,spacing:8) {
                 SectionLabel("Recent calls")
@@ -58,7 +59,7 @@ struct RadioView: View {
                 }
             }
             Panel {
-                Toggle("Hands-free race radio",isOn:$radio.handsFree)
+                Toggle("Hands-free race radio",isOn:$radio.handsFree).disabled(radio.locked)
                 Toggle("Require “Engineer” first",isOn:$radio.noisyRoom)
                 Toggle("Important calls only",isOn:$radio.quiet)
                 Toggle("Mute voice",isOn:$radio.muted)

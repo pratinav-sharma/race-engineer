@@ -49,7 +49,7 @@ struct OfferView: View {
                             .background(RoundedRectangle(cornerRadius:4).fill(Palette.carbon))
                     }
                 }
-                Text(prices.yearly).font(.display(118,.black)).lineLimit(1).minimumScaleFactor(0.4).frame(height:104)
+                HeadlineText(text:prices.yearly,largest:114).frame(height:102)
                     .padding(.top,14)
                 Text("for 12 months").font(.text(18,.bold))
             }.padding(.horizontal,22).padding(.top,18).padding(.bottom,16)
@@ -158,9 +158,15 @@ struct FreeRacesDone: View {
     let offer: () -> Void
     let debriefs: () -> Void
     let demo: () -> Void
+    let connection: () -> Void
 
     var body: some View {
         ScrollView {
+            HStack {
+                Text("APEX RADIO").font(.display(24,.black)).accessibilityLabel("Apex Radio")
+                Spacer()
+                Button("Connection",action:connection).buttonStyle(LinkButton(line:false))
+            }.frame(height:44).padding(.horizontal,20)
             VStack(alignment:.leading,spacing:14) {
                 RacePips(left:0)
                 HeadlineText(text:"Free races done",largest:72).frame(height:136)
@@ -169,7 +175,7 @@ struct FreeRacesDone: View {
                 Button(prices.map { "See plans from \($0.monthly)" } ?? "See plans",action:offer).buttonStyle(PrimaryButton())
                 Button("Open my debriefs",action:debriefs).buttonStyle(QuietButton(wide:true))
                 Button("Run the demo",action:demo).buttonStyle(LinkButton()).frame(maxWidth:.infinity)
-            }.padding(.horizontal,20).padding(.top,110)
+            }.padding(.horizontal,20).padding(.top,66)
         }.foregroundColor(Palette.white).dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
 }

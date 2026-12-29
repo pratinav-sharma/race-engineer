@@ -116,7 +116,7 @@ struct Dashboard: View {
         switch tab {
         case .race where radio.locked, .strategy where radio.locked:
             FreeRacesDone(prices:pass.prices,offer:{ show(.offer) },debriefs:{ select(.debrief) },
-                          demo:{ radio.start(simulated:true,strategy:true) })
+                          demo:{ radio.start(simulated:true,strategy:true) },connection:{ show(.connection) })
         case .race: RaceView(radio:radio,open:select,connect:{ show(.connection) })
         case .strategy: StrategyView(radio:radio)
         case .radio: RadioView(radio:radio)

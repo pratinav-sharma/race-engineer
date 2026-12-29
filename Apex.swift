@@ -690,7 +690,7 @@ final class Radio: ObservableObject {
         }
         if locked {
             pendingLap = nil
-            board = Board(race,time)
+            board = Board(race,time,trends:(nil,nil))
             status = "Season pass needed"
             return
         }
