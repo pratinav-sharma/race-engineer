@@ -123,6 +123,23 @@ int main(void){
     live.uid=11;
     live.seen[1]=live.seen[2]=21;
     check(nextAlert(&alerts,&live,0,21.5)==0);
+    // Tyre sets are read only for the player's own car.
+    Race garage={0};
+    n=demoPacket(0,12,p,sizeof p);
+    check(n==231&&feed(&garage,p,n,1)>0);
+    check(tyreSetAt(&garage,0).fitted&&tyreSetAt(&garage,2).compound==18&&tyreSetAt(&garage,2).life==20);
+    check(tyreSetAt(&garage,2).available&&!tyreSetAt(&garage,4).available&&!tyreSetAt(&garage,20).life);
+    p[23]=1;p[29]=3;p[55]=99;
+    check(feed(&garage,p,n,1.1)==0&&tyreSetAt(&garage,2).life==20);
+    n=demoPacket(2,7,p,sizeof p);p[29+55*4+26]=16;p[29+55*4+27]=9;
+    feed(&garage,p,n,1.2);
+    n=demoPacket(2,2,p,sizeof p);
+    feed(&garage,p,n,1.2);
+    n=demoPacket(2,1,p,sizeof p);p[36]=7;
+    feed(&garage,p,n,1.2);
+    check(carAt(&garage,4).compound==16&&carAt(&garage,4).age==9&&!carAt(&garage,24).position);
+    check(carAt(&garage,1).position==7&&carAt(&garage,1).gap==1232&&carAt(&garage,1).active);
+    check(garage.trackLength==5000&&garage.trackId==7);
     if(!failures)puts("Regression tests passed.");
     return failures?1:0;
 }

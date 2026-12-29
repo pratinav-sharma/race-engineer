@@ -82,6 +82,12 @@ final class Radio: ObservableObject {
     private var demoReport = Debrief()
     @Published private(set) var report = Debrief.loadLatest()
     private var pitStrategy = PitStrategy()
+    private var safety = SafetyCarPlan()
+    private var cautionRadio = CautionRadio()
+    private var meter = PitLossMeter()
+    private var manualLoss = false
+    // The answer prepared for a safety car while the race is still green.
+    @Published private(set) var safetyCarPlan: Advice?
     private var conversation = Conversation()
     private var awaitingLoss: PitReply?
     @Published private(set) var pitAssessment: PitAssessment?
@@ -244,6 +250,7 @@ final class Radio: ObservableObject {
     func configureLoss(_ seconds: Int) {
         guard (5...90).contains(seconds) || seconds == 0 else { return }
         resetStrategy()
+        manualLoss = seconds > 0
         setPitLoss(&race,Int32(seconds*1000))
         pitLoss = seconds
     }
@@ -253,6 +260,7 @@ final class Radio: ObservableObject {
         let trends = gapHistory.changes(at:time)
         snapshot.forecast = stint.forecast(race,at:time)
         snapshot.pitAdvice = pitStrategy.assess(race,at:time,lapsLeft:snapshot.forecast?.lapsLeft)
+        snapshot.safetyCar = safety.advice(race,at:time)
         snapshot.frontTrend = trends.ahead
         snapshot.rearTrend = trends.behind
         return snapshot
@@ -306,18 +314,29 @@ final class Radio: ObservableObject {
         say(result.call)
     }
 
+    // Keep the call on screen for the whole caution without repeating it aloud.
+    private func show(_ call: Advice, for situation: RaceSituation, at time: Double) {
+        advice = call
+        lastAdvice = (situation,time,.safetyCar)
+        adviceSource = "Local rules"
+    }
+
     private func updateStrategy(_ time: Double) {
         guard let current = situation(at:time) else {
             if pitAssessment != nil { pitAssessment = nil }
             if tireForecast != nil { tireForecast = nil }
+            if safetyCarPlan != nil { safetyCarPlan = nil }
             if request != nil || advice != nil { resetStrategy() }
             return
         }
+        safety.observe(race,lapsLeft:current.forecast?.lapsLeft,at:time)
+        let prepared = current.caution || current.inPit ? nil : current.safetyCar
+        if safetyCarPlan != prepared { safetyCarPlan = prepared }
         if pitAssessment != current.pitAdvice { pitAssessment = current.pitAdvice }
         if let reply = awaitingLoss, !reply.accepts(current,at:time) { awaitingLoss = nil }
         if tireForecast != current.forecast { tireForecast = current.forecast }
         if let (old,stamp,topic) = lastAdvice,
-            ([.stop,.undercut,.overcut,.traffic].contains(topic) && current.choices(for:topic).first?.call != advice?.call) ||
+            ([.stop,.safetyCar,.undercut,.overcut,.traffic].contains(topic) && current.choices(for:topic).first?.call != advice?.call) ||
             ((topic == .tires || topic == .finish) && old.forecast != current.forecast) || time-stamp >= 15 || !old.compatible(with:current) ||
             (topic == .trendAhead && old.frontTrend != current.frontTrend) ||
             (topic == .trendBehind && old.rearTrend != current.rearTrend) ||
@@ -344,6 +363,13 @@ final class Radio: ObservableObject {
             watch.acknowledged(at:time)
             report(result.advice,for:current,topic:pending.topic,usedAI:result.usedAI)
             return
+        }
+        if tacticalCalls, current.caution, !current.inPit, let call = current.safetyCar {
+            if cautionRadio.changed(call.move,stops:race.stops,at:time,clear:clear) {
+                report(call,for:current,topic:.safetyCar,usedAI:false)
+            } else if advice != call, lastAdvice == nil || lastAdvice?.2 == .safetyCar {
+                show(call,for:current,at:time)
+            }
         }
         let canCall = clear && time >= strategyAfter && !quiet && tacticalCalls && !demo
         if let call = watch.observe(current,at:time,clear:canCall) {
@@ -412,6 +438,11 @@ final class Radio: ObservableObject {
         pitStrategy = PitStrategy()
         pitAssessment = nil
         pitLoss = 0
+        safety = SafetyCarPlan()
+        safetyCarPlan = nil
+        cautionRadio = CautionRadio()
+        meter = PitLossMeter()
+        manualLoss = false
         stint = Stint()
         tireForecast = nil
         gapHistory = GapHistory()
@@ -484,6 +515,7 @@ final class Radio: ObservableObject {
         pitStrategy = PitStrategy()
         pitAssessment = nil
         pitLoss = 0
+        safetyCarPlan = nil
         stint = Stint()
         tireForecast = nil
         gapHistory = GapHistory()
@@ -492,7 +524,30 @@ final class Radio: ObservableObject {
     }
     private func deliver(_ event: Int32, at time: Double) {
         let code = nextAlert(&alerts,&race,event,time)
-        if code > 0 { answer(code,urgent:true) }
+        guard code > 0 else { return }
+        // One transmission for the hazard and the decision. Seconds matter here.
+        if code == FULL_SC || code == VIRTUAL_SC, tacticalCalls,
+           let snapshot = situation(at:time), let call = snapshot.safetyCar, !snapshot.inPit {
+            cautionRadio.announced(call.move,stops:race.stops)
+            say((code == FULL_SC ? "Safety car. " : "Virtual safety car. ") + call.call,urgent:true)
+            conversation.remember(.strategy(.safetyCar),state:snapshot,move:call.move,at:time)
+            show(call,for:snapshot,at:time)
+            return
+        }
+        answer(code,urgent:true)
+    }
+    // Prefer the driver's own figure, then this race, then the last race at this track.
+    private func updatePitLoss(packet: Int, at time: Double) {
+        guard packet == 2, !demo else { return }
+        if race.pitLossMS == 0 { manualLoss = false }
+        let key = "pitLoss.track.\(race.trackId)"
+        let known = fresh(&race,1,time) != 0 && race.trackId >= 0
+        if meter.observe(race,at:time), known, let loss = meter.loss {
+            UserDefaults.standard.set(loss,forKey:key)
+        }
+        guard !manualLoss, let loss = meter.loss ?? (known ? UserDefaults.standard.object(forKey:key) as? Int : nil),
+              Int(race.pitLossMS) != loss else { return }
+        setPitLoss(&race,Int32(loss))
     }
     @discardableResult func consume(_ data: Data) -> Bool {
         let time = now
@@ -520,6 +575,7 @@ final class Radio: ObservableObject {
         updateReport(packet:packet,event:event,at:time)
         stint.observe(race,packet:packet,event:event,at:time)
         pitStrategy.observe(race,packet:packet,event:event,at:time)
+        updatePitLoss(packet:packet,at:time)
         if Int(race.pitLossMS)/1000 != pitLoss { pitLoss = Int(race.pitLossMS)/1000 }
         if event == CANCEL_CALL || event == FULL_SC || event == VIRTUAL_SC || event == RED_FLAG {
             gapHistory = GapHistory()
@@ -538,7 +594,7 @@ final class Radio: ObservableObject {
     func refresh() {
         if demo && tick < (strategyDemo ? 580 : 360) {
             var bytes = [UInt8](repeating:0,count:1460)
-            for id: Int32 in [1,6,7,10,11,2,3] {
+            for id: Int32 in [1,6,7,10,11,12,2,3] {
                 let n = strategyDemo ? strategyPacket(Int32(tick),id,&bytes,1460)
                                      : demoPacket(Int32(tick),id,&bytes,1460)
                 if n > 0 { consume(Data(bytes.prefix(Int(n)))) }
