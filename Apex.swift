@@ -125,6 +125,7 @@ final class Radio: ObservableObject {
     private var strategyAfter = 0.0
     private var addressUntil = 0.0
     private var micAfter = 0.0
+    private var routine = false // A lap call is the latest line, so a box order may cut it off.
     private var pendingLap: (lap: Int32, expires: Double)?
     @Published var transcript = [String]()
     @Published var diagnostics = ""
@@ -176,6 +177,7 @@ final class Radio: ObservableObject {
         if urgent { silence() }
         if !urgent && voice.inCall { return }
         voice.stop()
+        routine = false
         strategyAfter = now + 6
         transcript.insert(message, at: 0)
         if transcript.count > 5 { transcript.removeLast() }
@@ -392,6 +394,9 @@ final class Radio: ObservableObject {
         }
         let clear = radioClear(&race,time) != 0 && time >= alerts.holdUntil &&
                     !voice.inCall && pendingLap == nil && UIApplication.shared.applicationState == .active
+        // Seconds count for a box order, so it goes ahead of lap calls.
+        let orderClear = radioClear(&race,time) != 0 && time >= alerts.holdUntil && (!voice.inCall || routine) &&
+                         UIApplication.shared.applicationState == .active
         if let pending = request {
             guard let result = pending.result(at:time,current:current) else {
                 cancelRequest()
@@ -416,8 +421,12 @@ final class Radio: ObservableObject {
                 show(call,for:current,topic:.safetyCar,at:time)
             }
         }
-        if tacticalCalls, let call = rivals.next(race,plan:safety,at:time,clear:clear,quiet:quiet) {
+        if tacticalCalls, let call = rivals.next(race,plan:safety,at:time,clear:clear,order:orderClear,quiet:quiet) {
             watch.acknowledged(at:time)
+            if call.move == .box {
+                voice.stop()
+                pendingLap = nil
+            }
             var answered = current
             answered.rivalStop = call
             report(call,for:answered,topic:.rivalStop,usedAI:false)
@@ -443,7 +452,10 @@ final class Radio: ObservableObject {
         // The game's own plan must not contradict a box order.
         if tacticalCalls, !locked, let order = rivals.standing(race) {
             say("Lap \(race.lap), P \(race.pos). " + order.call)
-        } else if kind > 0 { answer(kind,urgent:false) }
+        } else if kind > 0 {
+            answer(kind,urgent:false)
+            routine = true
+        }
     }
     private func updateReport(packet: Int, event: Int32, at time: Double) {
         if demo {
@@ -744,8 +756,8 @@ final class Radio: ObservableObject {
             return
         }
         deliver(0,at:time)
-        updateLapCall(time)
         updateStrategy(time)
+        updateLapCall(time)
         updateMic(time)
         board = Board(race,time,trends:gapHistory.changes(at:time))
         updateCall(time)

@@ -93,7 +93,24 @@ import Foundation
         precondition(s.choices(for:.rivals)[0].call == "Ahead, hards.")
     }
 
+    // With a lap call playing, a box order goes ahead and anything else waits.
+    static func priority() {
+        for (slot,ideal,talking,free) in [(2,12,"Car behind has pitted. Box this lap for hards.",nil),
+                                          (2,0,nil,"Car behind has pitted. Stay out."),
+                                          (1,12,nil,"Car ahead has pitted. Push now.")] as [(Int,Int32,String?,String?)] {
+            var watch = RivalWatch(), r = race(100)
+            r.ideal = ideal
+            for _ in 0..<2 { watch.observe(r,packet:2,event:Int32(ACCEPT),at:100) }
+            car(&r,slot) { $0.pit = 1 }
+            watch.observe(r,packet:2,event:Int32(ACCEPT),at:100.1)
+            let plan = SafetyCarPlan()
+            precondition(watch.next(r,plan:plan,at:100.1,clear:false,order:true,quiet:false)?.call == talking)
+            precondition(watch.next(r,plan:plan,at:100.2,clear:true,quiet:false)?.call == free)
+        }
+    }
+
     static func main() {
+        priority()
         let cover = "Car behind has pitted. Box this lap for hards."
         expect(calls([]),[])
         expect(calls([2]),[cover])

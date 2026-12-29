@@ -72,15 +72,19 @@ struct RivalWatch {
     }
 
     // Judge a stop when the radio is free, using the race as it is then.
-    mutating func next(_ r: Race, plan: SafetyCarPlan, at time: Double, clear: Bool, quiet: Bool) -> Advice? {
+    mutating func next(_ r: Race, plan: SafetyCarPlan, at time: Double, clear: Bool, order urgent: Bool? = nil, quiet: Bool) -> Advice? {
         waiting.removeAll { time-$0.seen >= Self.lifetime }
-        guard clear, Self.racing(r,time) else { return nil }
-        while !waiting.isEmpty {
-            // A threat from behind comes first.
-            let stop = waiting.remove(at:waiting.firstIndex { !$0.ahead } ?? 0)
-            // One order at a time. Another stop nearby does not change it.
-            if standing(r) != nil { continue }
-            let (call,order) = Self.judge(stop.ahead,gap:stop.gap,race:r,plan:plan,at:time)
+        // One order at a time. Another stop nearby does not change it.
+        if standing(r) != nil { waiting = [] }
+        guard clear || urgent == true, Self.racing(r,time) else { return nil }
+        // A threat from behind comes first.
+        waiting = waiting.filter { !$0.ahead } + waiting.filter(\.ahead)
+        var i = 0
+        while i < waiting.count {
+            let (call,order) = Self.judge(waiting[i].ahead,gap:waiting[i].gap,race:r,plan:plan,at:time)
+            // Only a box order may talk over a routine lap call.
+            if call.move != .box && !quiet && !clear { i += 1; continue }
+            waiting.remove(at:i)
             if quiet && call.move != .box { continue }
             box = order
             spoken = (call,time)

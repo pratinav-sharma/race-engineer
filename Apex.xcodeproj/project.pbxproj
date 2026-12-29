@@ -101,6 +101,7 @@ isa = "XCBuildConfiguration";
 name = "Debug";
 buildSettings = {
 SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG";
+ONLY_ACTIVE_ARCH = "YES";
 SDKROOT = "iphoneos";
 IPHONEOS_DEPLOYMENT_TARGET = "17.0";
 CLANG_ENABLE_MODULES = "YES";

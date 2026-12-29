@@ -59,7 +59,7 @@ Apex watches the cars directly ahead and behind and speaks up as they enter the 
 
 A box call stays on screen and in the lap call until you stop or its lap passes. Apex learns where the pit entry is from the cars it sees turning in, so it says “next lap” once you are past it. Until then it assumes 400 metres before the line.
 
-Calls wait for a clear moment and are dropped after ten seconds. Quiet mode keeps only the box calls. There are none on lap one or the last lap, during a caution or in the wet, and drive-through and stop-go penalties are ignored. The gap and lap limits are starting estimates. The 58-second strategy demo includes a rival stop at about 8 seconds.
+Calls wait for a clear moment and are dropped after ten seconds. A box order cuts off a routine lap call. Quiet mode keeps only the box calls. There are none on lap one or the last lap, during a caution or in the wet, and drive-through and stop-go penalties are ignored. The gap and lap limits are starting estimates. The 58-second strategy demo includes a rival stop at about 8 seconds.
 
 ## How to use these features in a race
 
