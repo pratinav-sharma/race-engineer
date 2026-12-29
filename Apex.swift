@@ -170,7 +170,7 @@ final class Radio: ObservableObject {
     func say(_ message: String, urgent: Bool = false) {
         guard !message.isEmpty else { return }
         if urgent { silence() }
-        if !urgent && voice.isSpeaking && voice.sampling.isEmpty { return }
+        if !urgent && voice.inCall { return }
         voice.stop()
         strategyAfter = now + 6
         transcript.insert(message, at: 0)
@@ -187,8 +187,9 @@ final class Radio: ObservableObject {
     }
     // A sample gives way to a call that is being spoken, and any later call cuts it off.
     func playSample(_ id: String) {
-        guard !voice.sampling.isEmpty || !voice.isSpeaking else { return }
-        silence()
+        guard !voice.inCall else { return }
+        // Pause only the microphone. Calls waiting for their turn must survive.
+        pauseMic()
         micAfter = now + 0.6
         do {
             let audio = AVAudioSession.sharedInstance()
@@ -303,7 +304,7 @@ final class Radio: ObservableObject {
     func askStrategy(_ topic: StrategyTopic, question: String = "Should we attack or conserve?") {
         cancelRequest()
         let time = now
-        guard time >= alerts.holdUntil, !voice.isSpeaking else {
+        guard time >= alerts.holdUntil, !voice.inCall else {
             strategyStatus = "Radio busy. Ask again after the call."
             return
         }
@@ -380,7 +381,7 @@ final class Radio: ObservableObject {
             adviceSource = ""
         }
         let clear = radioClear(&race,time) != 0 && time >= alerts.holdUntil &&
-                    !voice.isSpeaking && pendingLap == nil && UIApplication.shared.applicationState == .active
+                    !voice.inCall && pendingLap == nil && UIApplication.shared.applicationState == .active
         if let pending = request {
             guard let result = pending.result(at:time,current:current) else {
                 cancelRequest()
@@ -418,7 +419,7 @@ final class Radio: ObservableObject {
             self.pendingLap = nil
             return
         }
-        guard !voice.isSpeaking, time >= alerts.holdUntil, radioClear(&race,time) != 0 else { return }
+        guard !voice.inCall, time >= alerts.holdUntil, radioClear(&race,time) != 0 else { return }
         self.pendingLap = nil
         let kind = lapRadioKind(&race,time,quiet ? 1 : 0)
         if kind > 0 { answer(kind,urgent:false) }
