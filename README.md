@@ -41,10 +41,10 @@ To sell it for real:
 
 ## Safety car pit calls
 
-Apex prepares a decision every lap and says it with the alert: “Safety car. Box this lap for hards.” or “Safety car. Stay out.” It re-checks while the caution lasts and speaks again only if the answer changes for three seconds. Ask “What if there’s a safety car?” while green, “Should we box?” during one, and “Why?” for the reason.
+Apex prepares a decision every lap and says it with the alert: “Safety car. Box this lap for hards.” or “Safety car. Stay out.” It re-checks while the caution lasts and speaks again only if the answer changes for three seconds. If racing is about to resume before you have stopped, it takes the box call back. Ask “What if there’s a safety car?” while green, “Should we box?” during one, and “Why?” for the reason.
 
-- **Box** when a planned stop is due within three laps, a spare set is rated to reach the finish, or the current tires will not. With no stop planned, Apex suggests one under a full safety car only if it costs no position with two seconds to spare.
-- **Stay out** when it is too early, racing is about to resume, there are too few laps left or track position is worth more.
+- **Box** when a planned stop is due within three laps or its lap has passed without one, a spare set is rated to reach the finish, or the current tires will not. With no stop planned, Apex suggests one under a full safety car only if it costs no position with two seconds to spare.
+- **Stay out** when it is too early, the tires are under five laps old with the planned stop some way off, racing is about to resume, there are too few laps left or track position is worth more.
 - **Tires** come from the sets the game says you have left. Apex picks the fastest rated to the finish and a different compound if you have used only one.
 - **Pit loss** is measured from any car’s green-flag stop: in-lap plus out-lap minus two of its normal laps. It is remembered for each track. Your own spoken or selected figure takes priority. Until a stop is measured, Apex assumes 22 seconds.
 - **Limits.** A stop under caution is assumed to cost 60% of a green one. That figure is an estimate and needs checking in real races. Rejoin positions assume nobody else stops. There is no call in the wet. Turning off **Proactive tactics** leaves only the plain alert, and the Mac receiver always gives the plain alert.
@@ -54,8 +54,10 @@ Apex prepares a decision every lap and says it with the alert: “Safety car. Bo
 Apex watches the cars directly ahead and behind and speaks up as they enter the pit lane, if they were within ten seconds of you.
 
 - **Car behind pits.** Within three seconds and with your stop due in the next five laps, expect “Car behind has pitted. Box this lap for hards.” to cover the undercut. Otherwise it is “Stay out” or “No need to cover yet”.
-- **Car ahead pits.** With your stop due, expect “Push now” to use the clear road, or a box call if your tires are at 65% wear.
+- **Car ahead pits.** With your stop due, expect “Push now” to use the clear road, or a box call if your tires are at 65% wear or your stop is due this lap.
 - **What tires is he on?** gives compound and age for both neighbors. “Why?” adds stops and how they compare with yours.
+
+A box call stays on screen and in the lap call until you stop or its lap passes. Apex learns where the pit entry is from the cars it sees turning in, so it says “next lap” once you are past it. Until then it assumes 400 metres before the line.
 
 Calls wait for a clear moment and are dropped after ten seconds. Quiet mode keeps only the box calls. There are none on lap one or the last lap, during a caution or in the wet, and drive-through and stop-go penalties are ignored. The gap and lap limits are starting estimates. The 58-second strategy demo includes a rival stop at about 8 seconds.
 
@@ -94,8 +96,8 @@ Proactive tactics use local rules and require three seconds of stable evidence, 
 
 1. Open the repository on your Mac and select Apex.xcodeproj in Xcode. Select the blue Apex project, the Apex app target, then Signing & Capabilities. Choose your Apple Account team and change the bundle ID if Xcode says it is taken.
 2. Connect and trust the iPhone. Enable Developer Mode if prompted. Select the connected iPhone as the run destination and press ⌘R. Keep Apex open, preferably on power. Use the phone speaker or pair headphones to the phone.
-3. Tap the connection label on Race, then **36s demo**. Expect P6, a safety car at 9 seconds with “Box this lap for hards”, its return at 13, a planned pit reminder at 18, left wing damage at 24 and a penalty at 30. The demo uses simulated values. Open the connection page again and tap **Exit demo and connect game**. This resets the listener.
-4. Set up the game as described below. Allow Local Network access if asked. Begin a Grand Prix. From the first moving lap check that speed, lap and all four tire percentages agree with the game. Lap speech starts on the next observed consecutive lap in an active race. There is no lap announcement during caution, rain does not trigger a pit reminder, and practice is silent.
+3. Tap the connection label on Race, then **36s demo**. Expect P6, a safety car at 9 seconds with “Box this lap for hards”, “Safety car coming in. Stay out.” at 13 because the stop wasn’t made, a planned pit reminder at 18, left wing damage at 24 and a penalty at 30. The demo uses simulated values. Open the connection page again and tap **Exit demo and connect game**. This resets the listener.
+4. Set up the game as described below. Allow Local Network access if asked. Begin a Grand Prix. From the first moving lap check that the lap, position and all four tire percentages agree with the game. Lap speech starts on the next observed consecutive lap in an active race. There is no lap announcement during caution, rain does not trigger a pit reminder, and practice is silent.
 5. Enable **Hands-free race radio** before starting the demo or race. Grant microphone and speech permissions when prompted. Listening requires fresh session and lap data in a race or demo. Leave Apex open. Say “gap behind”, “tires”, “pit plan”, “battery”, “last lap”, “wing” or “status”. Leave a short pause after each question. The mic pauses during replies. In a noisy room enable **Require “Engineer” first** and say “Engineer, gap behind”.
 6. Say “quiet” to skip routine lap updates and proactive tactics while retaining incident alerts, imminent planned stops and direct answers. “Normal radio” restores them. “Stop listening” disables the microphone even in noisy-room mode. Mute voice silences output only. Backgrounding disables hands-free. No audio is uploaded or recorded. Topic buttons remain available without speech permissions.
 

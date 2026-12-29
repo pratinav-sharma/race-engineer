@@ -43,6 +43,8 @@ struct OnboardingView: View {
             arrived(live)
         }
         .onChange(of:live) { arrived($0) }
+        // The game may already be sending when a page opens, such as after signing in.
+        .onChange(of:step) { _ in arrived(live) }
         .task(id:step) {
             slow = false
             guard step == .steps || step == .ready || step == .connected else { return }
@@ -193,7 +195,6 @@ struct OnboardingView: View {
         welcomed = true
         let next = SetupStep.first(accounts:true,signedIn:true,welcomed:true,device:Device(rawValue:deviceName),address:savedAddress)
         go(next)
-        arrived(live)
     }
 
     // MARK: Device

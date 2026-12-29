@@ -7,7 +7,7 @@ import Foundation
     static func race() -> Race {
         var r = Race()
         r.uid = 9; r.race = 1; r.active = 1; r.player = 5; r.pos = 6; r.lap = 10; r.total = 20
-        r.compound = 17; r.wear = 40; r.ideal = 12; r.latest = 14
+        r.compound = 17; r.age = 9; r.wear = 40; r.ideal = 12; r.latest = 14
         r.trackLength = Int32(track); r.lapDistance = 1000
         set(&r,5,Car(position:6,lap:10,pit:0,stops:0,active:1,gap:1500,lastMS:90_000,compound:17,age:9,penalties:0,distance:46_000))
         for (i,gap) in [1000,3000,5000,21_000].enumerated() {
@@ -74,8 +74,8 @@ import Foundation
         // No stop planned.
         let none: (inout Race) -> Void = { $0.ideal = 0 }
         precondition(call(green:none)!.move == .stayOut)
-        precondition(call(lapsLeft:10,green:none)!.reason.contains("expected"))
-        precondition(call(lapsLeft:11,green:none)!.move == .stayOut)
+        precondition(call(lapsLeft:9,green:none)!.reason.contains("expected"))
+        precondition(call(lapsLeft:10,green:none)!.move == .stayOut) // One lap short is marginal.
         let alone: (inout Race) -> Void = { r in none(&r); edit(&r,6) { $0.gap = 16_000 } }
         precondition(call(green:alone)!.reason.contains("Free stop"))
         precondition(call(2,green:alone)!.move == .stayOut)
@@ -83,6 +83,55 @@ import Foundation
         precondition(call(green:{ alone(&$0); edit(&$0,6) { $0.gap = 15_000 } })!.move == .stayOut)
         precondition(call(green:{ none(&$0); $0.wear = 70; $0.lap = 18 })!.reason.contains("Too few"))
         precondition(call(later:{ $0.lap = 20 })!.reason == "Final lap.")
+
+        // The planned lap passed under green without the stop, which is still owed.
+        for ideal: Int32 in [12,0] {
+            var late = race()
+            plan = SafetyCarPlan()
+            plan.observe(late,lapsLeft:nil,at:99)
+            late.lap = 13; late.ideal = ideal
+            plan.observe(late,lapsLeft:nil,at:100)
+            late.lap = 14
+            plan.observe(late,lapsLeft:nil,at:100)
+            late.caution = 1
+            precondition(plan.advice(late,at:100)!.call == "Box this lap for softs.")
+            late.returning = 1
+            precondition(plan.advice(late,at:100)!.move == .box)
+            late.stops = 1
+            precondition(plan.owed(late) == nil)
+        }
+        // The game dropped a target that was still ahead, so nothing is owed.
+        var dropped = race()
+        plan = SafetyCarPlan()
+        plan.observe(dropped,lapsLeft:nil,at:99)
+        dropped.ideal = 0
+        plan.observe(dropped,lapsLeft:nil,at:100)
+        precondition(plan.owed(dropped) == nil)
+
+        // New tires are not changed early, unless the next stop is close.
+        precondition(call(green:{ $0.age = 1; $0.ideal = 18 })!.reason.contains("nearly new"))
+        precondition(call(green:{ $0.age = 1 })!.move == .box)
+
+        // A known pit entry decides which lap can still be made.
+        var near = race()
+        plan = SafetyCarPlan()
+        plan.pitEntry = 4300
+        near.lapDistance = 4200; near.caution = 1
+        precondition(plan.advice(near,at:100)!.call.hasPrefix("Box next lap"))
+
+        // A flashback to before the stop forgets the set fitted there.
+        var back = race()
+        plan = SafetyCarPlan()
+        plan.observe(back,lapsLeft:nil,at:99)
+        sets(&back,[(17,12,false),(18,20,false)])
+        back.pit = 1; back.stops = 1; back.compound = 18
+        plan.observe(back,lapsLeft:nil,at:99)
+        back.pit = 0
+        plan.observe(back,lapsLeft:nil,at:99)
+        back.stops = 0; back.compound = 17
+        plan.observe(back,lapsLeft:nil,at:100)
+        back.caution = 1
+        precondition(plan.advice(back,at:100)!.call == "Box this lap for hards.")
 
         // Two compounds: once both have run, the fastest set that lasts wins.
         var r = race()
@@ -157,6 +206,9 @@ import Foundation
         precondition(!radio.changed(.stayOut,stops:0,at:27,clear:false))
         precondition(radio.changed(.stayOut,stops:0,at:28,clear:true))
         precondition(!radio.changed(.stayOut,stops:0,at:40,clear:true))
+        // Taken back once when racing resumes, unless the stop was made.
+        radio.announced(.box,stops:0)
+        precondition(!radio.withdraw(stops:1) && radio.withdraw(stops:0) && !radio.withdraw(stops:0))
     }
 
     // The 36-second demo through the real decoder.

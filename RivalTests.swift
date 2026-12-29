@@ -36,7 +36,9 @@ import Foundation
             let plan = SafetyCarPlan()
             if let call = watch.next(r,plan:plan,at:time,clear:into >= clearAfter,quiet:quiet) {
                 heard.append(call)
-                precondition(watch.recent(at:time+14) == call && watch.recent(at:time+15) == nil)
+                let order = call.move == .box
+                precondition(watch.recent(at:time+14) == (order ? nil : call) && watch.recent(at:time+15) == nil)
+                precondition((watch.standing(r) != nil) == order)
             }
         }
         return heard
@@ -45,12 +47,58 @@ import Foundation
         precondition(heard.map(\.call) == calls,"line \(line): \(heard)")
     }
 
+    // The lane starts 550 metres before the line on lap 10.
+    static func entry() {
+        for (distance,lap,ideal,expected) in [(Float(4532),10,12,"next lap"),(80,11,12,"this lap"),(4200,10,12,"this lap")] {
+            var watch = RivalWatch(), plan = SafetyCarPlan(), heard = [String]()
+            for tick in 0...20 {
+                var r = race(100+Double(tick)/10)
+                r.lap = Int32(lap); r.ideal = Int32(ideal); r.lapDistance = distance
+                car(&r,2) { $0.distance = 9*5000+4450; $0.pit = tick > 10 ? 1 : 0 }
+                watch.observe(r,packet:2,event:Int32(ACCEPT),at:100+Double(tick)/10)
+                plan.pitEntry = watch.pitEntry
+                if let call = watch.next(r,plan:plan,at:100+Double(tick)/10,clear:true,quiet:false) { heard.append(call.call) }
+            }
+            precondition(watch.pitEntry == 4450)
+            precondition(heard == ["Car behind has pitted. Box \(expected) for hards."],"\(distance): \(heard)")
+        }
+    }
+
+    // The order outlives a lap and a position change, then ends with the stop or its lap.
+    static func order() {
+        var watch = RivalWatch(), r = race(100)
+        r.lapDistance = 4800
+        for _ in 0..<2 { watch.observe(r,packet:2,event:Int32(ACCEPT),at:100) }
+        car(&r,2) { $0.pit = 1 }
+        watch.observe(r,packet:2,event:Int32(ACCEPT),at:100.1)
+        _ = watch.next(r,plan:SafetyCarPlan(),at:100.1,clear:true,quiet:false)
+        precondition(watch.standing(r)?.call == "Box next lap for hards.")
+        r.lap = 11; r.pos = 5; r.lapDistance = 10
+        precondition(watch.standing(r)?.call == "Box this lap for hards.")
+        var s = RaceSituation(session:5,driver:0,lap:11,position:5,total:20,goal:.automatic)
+        s.rivalStop = watch.standing(r)
+        precondition(s.choices(for:.stop)[0].move == .box && s.choices(for:.rivalStop)[0].move == .box)
+        var done = r; done.stops = 1
+        precondition(watch.standing(done) == nil)
+        done = r; done.lap = 12
+        precondition(watch.standing(done) == nil)
+        // The planned lap went by without the stop, so it still needs covering.
+        var plan = SafetyCarPlan(), late = race(100)
+        plan.observe(late,lapsLeft:nil,at:100)
+        late.lap = 13
+        plan.observe(late,lapsLeft:nil,at:100)
+        precondition(plan.owed(late) == 12)
+        s.caution = true
+        s.rivals = Advice(.monitor,"Ahead, hards.","")
+        precondition(s.choices(for:.rivals)[0].call == "Ahead, hards.")
+    }
+
     static func main() {
         let cover = "Car behind has pitted. Box this lap for hards."
         expect(calls([]),[])
         expect(calls([2]),[cover])
         expect(calls([1]),["Car ahead has pitted. Push now."])
-        expect(calls([1,2]),[cover,"Car ahead has pitted. Push now."])
+        expect(calls([1,2]),[cover]) // One order at a time.
         expect(calls([1,2],quiet:true),[cover])
         expect(calls([2]) { r,_ in r.lapDistance = 4800 },["Car behind has pitted. Box next lap for hards."])
 
@@ -67,6 +115,12 @@ import Foundation
         expect(calls([2]) { r,t in short(&r,t); r.ideal = 12 },[cover])
         expect(calls([1]) { r,_ in r.ideal = 0 },["Car ahead has pitted."])
         expect(calls([1]) { r,_ in r.wear = 65 },["Car ahead has pitted. Box this lap for hards."])
+
+        // Our own stop is due now, or would fall on the last lap.
+        expect(calls([1]) { r,_ in r.ideal = 10 },["Car ahead has pitted. Box this lap for hards."])
+        expect(calls([2]) { r,_ in r.lap = 19; r.ideal = 19; r.lapDistance = 4800 },["Car behind has pitted. Stay out."])
+        entry()
+        order()
 
         // Silence when it is not a racing stop.
         expect(calls([2]) { r,_ in car(&r,2) { $0.penalties = 1 } },[])

@@ -97,12 +97,12 @@ struct RaceSituation {
         if caution && !inPit, let safetyCar, [.battle,.stop,.safetyCar].contains(topic) {
             return [safetyCar]
         }
+        if topic == .rivals {
+            return [rivals ?? Advice(.hold,"No rival tire data.","Needs fresh readings for the cars around us.")]
+        }
         if caution || inPit {
             return [Advice(.hold, inPit ? "In the pits. Reassess on exit." : "Wait for green.",
                            "Race strategy is paused until normal racing resumes.")]
-        }
-        if topic == .rivals {
-            return [rivals ?? Advice(.hold,"No rival tire data.","Needs fresh readings for the cars around us.")]
         }
         if topic == .rivalStop {
             return [rivalStop ?? Advice(.hold,"No recent rival stop.","Nobody near us has pitted in the last few seconds.")]
@@ -120,6 +120,7 @@ struct RaceSituation {
             }
             return [Advice(.monitor,"No reliable trend yet.","Need six seconds with the same active rival on this lap.")]
         }
+        if topic == .stop, let rivalStop, rivalStop.move == .box { return [rivalStop] }
         if [.stop,.traffic,.undercut,.overcut].contains(topic) {
             if let p = pitAdvice {
                 switch topic {

@@ -29,7 +29,7 @@ final class Radio: ObservableObject {
     @Published private(set) var call = RaceCall.waiting
     private var callTracker = CallTracker()
     // Packets are arriving, but none of them can be decoded.
-    var wrongFormat: Bool { invalid > 0 && last == 0 }
+    var wrongFormat: Bool { unread > 0 && last == 0 }
     @Published var muted = false { didSet { if muted { silence() } } }
     @Published var recording = false
     @Published var note = ""
@@ -133,6 +133,7 @@ final class Radio: ObservableObject {
     private var tick = 0
     private var count = 0
     private var invalid = 0
+    private var unread = 0 // Since the last packet that decoded.
     private var source: ObjectIdentifier?
     private var alerts = AlertQueue()
     private var peerSeen = [ObjectIdentifier:Double]()
@@ -299,7 +300,7 @@ final class Radio: ObservableObject {
         snapshot.forecast = stint.forecast(race,at:time)
         snapshot.pitAdvice = pitStrategy.assess(race,at:time,lapsLeft:snapshot.forecast?.lapsLeft)
         snapshot.rivals = RivalWatch.tires(race,at:time)
-        snapshot.rivalStop = rivals.recent(at:time)
+        snapshot.rivalStop = rivals.standing(race) ?? rivals.recent(at:time)
         snapshot.safetyCar = safety.advice(race,at:time)
         snapshot.frontTrend = trends.ahead
         snapshot.rearTrend = trends.behind
@@ -354,11 +355,11 @@ final class Radio: ObservableObject {
         say(result.call)
     }
 
-    // Keep the call on screen for the whole caution without repeating it aloud.
-    private func show(_ call: Advice, for situation: RaceSituation, at time: Double) {
-        advice = call
-        lastAdvice = (situation,time,.safetyCar)
-        adviceSource = "Local rules"
+    // Keep a standing call on screen without repeating it aloud.
+    private func show(_ call: Advice, for situation: RaceSituation, topic: StrategyTopic, at time: Double) {
+        if advice != call { advice = call }
+        lastAdvice = (situation,time,topic)
+        if adviceSource != "Local rules" { adviceSource = "Local rules" }
     }
 
     private func updateStrategy(_ time: Double) {
@@ -385,6 +386,10 @@ final class Radio: ObservableObject {
             advice = nil
             adviceSource = ""
         }
+        // Keep the box order up, even as the lap and the cars around us change.
+        if tacticalCalls, let order = rivals.standing(race), lastAdvice == nil || lastAdvice?.2 == .rivalStop {
+            show(order,for:current,topic:.rivalStop,at:time)
+        }
         let clear = radioClear(&race,time) != 0 && time >= alerts.holdUntil &&
                     !voice.inCall && pendingLap == nil && UIApplication.shared.applicationState == .active
         if let pending = request {
@@ -408,7 +413,7 @@ final class Radio: ObservableObject {
             if cautionRadio.changed(call.move,stops:race.stops,at:time,clear:clear) {
                 report(call,for:current,topic:.safetyCar,usedAI:false)
             } else if advice != call, lastAdvice == nil || lastAdvice?.2 == .safetyCar {
-                show(call,for:current,at:time)
+                show(call,for:current,topic:.safetyCar,at:time)
             }
         }
         if tacticalCalls, let call = rivals.next(race,plan:safety,at:time,clear:clear,quiet:quiet) {
@@ -434,7 +439,10 @@ final class Radio: ObservableObject {
         guard !voice.inCall, time >= alerts.holdUntil, radioClear(&race,time) != 0 else { return }
         self.pendingLap = nil
         let kind = lapRadioKind(&race,time,quiet ? 1 : 0)
-        if kind > 0 { answer(kind,urgent:false) }
+        // The game's own plan must not contradict a box order.
+        if tacticalCalls, !locked, let order = rivals.standing(race) {
+            say("Lap \(race.lap), P \(race.pos). " + order.call)
+        } else if kind > 0 { answer(kind,urgent:false) }
     }
     private func updateReport(packet: Int, event: Int32, at time: Double) {
         if demo {
@@ -557,6 +565,7 @@ final class Radio: ObservableObject {
         prompt = ""
         count = 0
         invalid = 0
+        unread = 0
         ip = address()
         state = simulated ? "Demo" : "Opening port"
         status = state
@@ -630,7 +639,13 @@ final class Radio: ObservableObject {
             cautionRadio.announced(call.move,stops:race.stops)
             say((code == FULL_SC ? "Safety car. " : "Virtual safety car. ") + call.call,urgent:true)
             conversation.remember(.strategy(.safetyCar),state:snapshot,move:call.move,at:time)
-            show(call,for:snapshot,at:time)
+            show(call,for:snapshot,topic:.safetyCar,at:time)
+            return
+        }
+        if code == FULL_SC || code == VIRTUAL_SC { cautionRadio = CautionRadio() }
+        if code == RETURN_SC || code == END_VSC, !locked, race.pit == 0,
+           safety.advice(race,at:time)?.move != .box, cautionRadio.withdraw(stops:race.stops) {
+            say((code == RETURN_SC ? "Safety car coming in." : "Virtual safety car ending.") + " Stay out.",urgent:true)
             return
         }
         answer(code,urgent:true)
@@ -655,10 +670,12 @@ final class Radio: ObservableObject {
         }
         if event < 0 {
             invalid += 1
+            unread += 1
             state = "Check UDP format • select 2025 or 2026"
         }
         guard event > 0 else { return false }
         count += 1
+        unread = 0
         last = time
         state = "Listening"
         if recording {
@@ -678,6 +695,7 @@ final class Radio: ObservableObject {
         pitStrategy.observe(race,packet:packet,event:event,at:time)
         updatePitLoss(packet:packet,at:time)
         rivals.observe(race,packet:packet,event:event,at:time)
+        if let entry = rivals.pitEntry { safety.pitEntry = entry }
         if Int(race.pitLossMS)/1000 != pitLoss { pitLoss = Int(race.pitLossMS)/1000 }
         if event == CANCEL_CALL || event == FULL_SC || event == VIRTUAL_SC || event == RED_FLAG {
             gapHistory = GapHistory()
