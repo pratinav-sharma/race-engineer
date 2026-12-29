@@ -7,8 +7,20 @@ import Foundation
 final class PhononVoice: LineRenderer {
     private let engine = PocketTtsSmallManager(model: .phonon31m)
 
-    func prepare(_ progress: @escaping @Sendable (Double) -> Void) async throws {
+    func prepare(verify: Bool, _ progress: @escaping @Sendable (Double) -> Void) async throws {
+        if verify { try Self.recheck() }
         try await engine.initialize { progress($0.fractionCompleted) }
+    }
+
+    // FluidAudio takes a pack with this file and a few others as complete, even if the download
+    // stopped before the model weights. Without it, every file is checked and only gaps are fetched.
+    private static func recheck() throws {
+        let marker = try TtsCacheDirectory.ensure()
+            .appendingPathComponent(PocketTtsConstants.defaultModelsSubdirectory)
+            .appendingPathComponent(Repo.pocketTts.folderName)
+            .appendingPathComponent(PocketTtsSmallModel.phonon31m.repoSubdirectory)
+            .appendingPathComponent("arch.json")
+        if FileManager.default.fileExists(atPath: marker.path) { try FileManager.default.removeItem(at: marker) }
     }
 
     func stream(_ line: String, voice: String, _ audio: @escaping @MainActor ([Float]) -> Void) async throws {

@@ -5,7 +5,13 @@ private final class FakeRenderer: LineRenderer, @unchecked Sendable {
     var delay = 0.0
     var fails = false
     private(set) var lines: [String] = []
-    func prepare(_ progress: @escaping @Sendable (Double) -> Void) async throws { progress(1) }
+    var breaks = false
+    private(set) var checks: [Bool] = []
+    @MainActor func prepare(verify: Bool, _ progress: @escaping @Sendable (Double) -> Void) async throws {
+        checks.append(verify)
+        if breaks { throw CancellationError() }
+        progress(1)
+    }
     var stalls = false
     // Sends two samples: the length of the line, then a zero.
     @MainActor func stream(_ line: String, voice: String, _ audio: @escaping @MainActor ([Float]) -> Void) async throws {
@@ -55,6 +61,7 @@ private final class FakeRenderer: LineRenderer, @unchecked Sendable {
     @MainActor static func naturalVoice() async throws {
         precondition(Spoken.text("Estimate P12 if we box now.") == "Estimate P 12 if we box now.")
         precondition(Spoken.text("Only 1.43s behind with 40% ERS.") == "Only 1.43 seconds behind with 40 percent battery.")
+        precondition(Spoken.text("Keep an ERS reserve.") == "Keep a battery reserve.")
         precondition(Spoken.text("Box this lap for hards.") == "Box this lap for hards.")
 
         let name = "VoiceTests-" + UUID().uuidString
@@ -103,9 +110,25 @@ private final class FakeRenderer: LineRenderer, @unchecked Sendable {
         fake.stalls = true
         let stalled = await answer(voice, "Lap 16.")
         precondition(stalled == nil)
+        // A first scrap of sound is not a start, because playback waits for more.
+        ends = []
+        voice.stream("Lap 16.", startLimit: 0.1, audio: { _ in }) { ends.append($0) }
+        try await settle { ends == [false] }
         fake.stalls = false
         fake.fails = true
         let failed = await answer(voice, "Lap 17.")
         precondition(failed == nil)
+
+        // A load that fails has its files checked on the next try.
+        precondition(fake.checks == [true])
+        let broken = FakeRenderer()
+        broken.breaks = true
+        let later = NaturalVoice(renderer: broken, fixedLines: [], store: store)
+        later.start()
+        try await settle { later.state == .failed }
+        broken.breaks = false
+        later.load()
+        try await settle { later.isReady }
+        precondition(broken.checks == [false,true])
     }
 }
