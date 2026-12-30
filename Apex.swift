@@ -30,7 +30,7 @@ final class Radio: ObservableObject {
     private var callTracker = CallTracker()
     // Packets are arriving, but none of them can be decoded.
     var wrongFormat: Bool { unread > 0 && last == 0 }
-    @Published var muted = false { didSet { if muted { silence(); voice.disarm(); armedUntil = 0 } } }
+    @Published var muted = false { didSet { if muted { silence(); voice.disarm(); armedUntil = 0; armAfter = 0 } } }
     @Published var recording = false
     @Published var note = ""
     let voice = EngineerVoice(renderer: naturalRenderer(), quickLines: Spotter.Call.allCases.map(\.rawValue))
@@ -206,6 +206,7 @@ final class Radio: ObservableObject {
     private func restSpotter() {
         spotter = Spotter()
         armedUntil = 0
+        armAfter = 0
         if alongside != .none { alongside = .none }
         voice.disarm()
     }
@@ -216,21 +217,21 @@ final class Radio: ObservableObject {
         let call = spotter.observe(race,busy:voice.inCall,at:time)
         if alongside != spotter.side { alongside = spotter.side }
         guard !muted else { return }
-        do {
-            if spotter.near {
-                // A phone call or new headphones can stop the sound output.
-                if armedUntil == 0 || (!voice.isArmed && time >= armAfter) {
-                    armAfter = time + 1
+        if spotter.near {
+            // A phone call or new headphones can stop the sound output, so check again.
+            if time >= armAfter, armedUntil == 0 || !voice.isArmed {
+                armAfter = time + 1
+                do {
                     let audio = AVAudioSession.sharedInstance()
                     if !handsFree { try audio.setCategory(.playback, options: [.mixWithOthers]) }
                     try audio.setActive(true)
                     voice.arm()
-                }
-                armedUntil = time + 15
+                } catch { note = error.localizedDescription }
             }
-            // The microphone stays on, and these words are taken out of what it hears.
-            if let call { voice.cutIn(call.rawValue) }
-        } catch { note = error.localizedDescription }
+            armedUntil = time + 15
+        }
+        // The microphone stays on, and these words are taken out of what it hears.
+        if let call { voice.cutIn(call.rawValue) }
     }
 
     // A sample gives way to a call that is being spoken, and any later call cuts it off.
