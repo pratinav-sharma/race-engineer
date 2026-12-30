@@ -91,15 +91,20 @@ struct CallTracker {
         }
         if b.inPit { return RaceCall(.pitLane,"Pit lane","In the pits","Reassess on exit.") }
         if let alert { return alert.call }
+        let weather = tactics ? situation?.weather : nil
+        if let weather, weather.advice.move == .box { return RaceCall(weather.advice) }
         if let advice, RaceCall(advice).kind == .box { return RaceCall(advice) }
-        if b.racing, b.stopLap > 0, b.stopLap == b.lapNumber { return stop(pit,b) }
+        let dryPlan = weather?.overridesStop != true
+        if dryPlan, b.racing, b.stopLap > 0, b.stopLap == b.lapNumber { return stop(pit,b) }
         if let advice { return RaceCall(advice) }
         if max(b.wingLeft,b.wingRight) >= 10 {
             return RaceCall(.damage,"Damage","Front wing damage","Left \(b.wingLeft)%, right \(b.wingRight)%.")
         }
         if let worn = tires(b,forecast) { return worn }
-        if b.rain { return RaceCall(.rain,"Rain","Rain on track","Wet conditions. Hold position for now.") }
+        if let weather, !weather.settled { return rain(weather) }
         if let tactic { return RaceCall(tactic) }
+        if let weather, dryPlan == false { return rain(weather) }
+        if b.rain { return RaceCall(.rain,"Rain","Rain on track","Ask “is it going to rain?” for a tire call.") }
         return standing(b,situation:situation,tactics:tactics)
     }
 
@@ -145,6 +150,10 @@ struct CallTracker {
             candidate = (next.move,time)
         }
         return shown
+    }
+
+    private func rain(_ call: RainCall) -> RaceCall {
+        RaceCall(.rain,call.key == .drying ? "Drying" : "Rain",call.advice.call,call.advice.reason)
     }
 
     private func stop(_ pit: PitAssessment?, _ b: Board) -> RaceCall {

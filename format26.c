@@ -84,8 +84,10 @@ int main(void){
     enum { ME=23 };
     static Session s; static Laps l; static Telemetries t; static Statuses st; static Damages d; static Extras x;
     s.laps=20; s.type=15; s.formula=13; s.ideal=5; s.latest=8; s.rejoin=24;
+    s.forecasts=1; memcpy(s.forecast,(uint8_t[]){15,10,3,30,0,20,0,65},8);
     assert(send(&s,1,sizeof s)==CANCEL_CALL);
     assert(r.total==20&&r.race&&r.formula==13&&r.ideal==5&&r.latest==8&&r.rejoin==24&&!r.caution);
+    assert(r.forecasts==1&&forecastAt(&r,0).minutes==10&&forecastAt(&r,0).weather==LIGHT_RAIN&&forecastAt(&r,0).chance==65);
     for(int i=0;i<24;i++){
         // Slot 23 runs P22. Slots 21 and 22 fill P23 and P24 behind it.
         int pos=i==ME?22:i==21?23:i==22?24:i+1;

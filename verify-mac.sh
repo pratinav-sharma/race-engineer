@@ -13,6 +13,8 @@ xcrun swiftc -import-objc-header Race.h Stint.swift PitStrategy.swift Strategy.s
 DerivedData/SafetyCarTests
 xcrun swiftc -import-objc-header Race.h Stint.swift PitStrategy.swift Strategy.swift SafetyCar.swift RivalWatch.swift RivalTests.swift DerivedData/StrategyRace.o -o DerivedData/RivalTests
 DerivedData/RivalTests
+xcrun swiftc -import-objc-header Race.h Stint.swift PitStrategy.swift Strategy.swift SafetyCar.swift RainPlan.swift Board.swift RaceCall.swift RainTests.swift DerivedData/StrategyRace.o -o DerivedData/RainTests
+DerivedData/RainTests
 xcrun swiftc -import-objc-header Race.h Spotter.swift SpotterTests.swift DerivedData/StrategyRace.o -o DerivedData/SpotterTests
 DerivedData/SpotterTests
 xcrun swiftc -import-objc-header Race.h Stint.swift PitStrategy.swift Strategy.swift SafetyCar.swift RacePlan.swift RacePlanTests.swift DerivedData/StrategyRace.o -o DerivedData/RacePlanTests

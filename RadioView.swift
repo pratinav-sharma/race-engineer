@@ -46,6 +46,7 @@ struct RadioView: View {
                     Button("Race plan") { radio.askStrategy(.racePlan) }.buttonStyle(QuietButton(fill:true))
                     Button("Fuel") { radio.askStrategy(.fuel) }.buttonStyle(QuietButton(fill:true))
                     Button("Safety car") { radio.askStrategy(.safetyCar) }.buttonStyle(QuietButton(fill:true))
+                    Button("Rain") { radio.askStrategy(.rain) }.buttonStyle(QuietButton(fill:true))
                     Button("Rival tires") { radio.askStrategy(.rivals) }.buttonStyle(QuietButton(fill:true))
                 }.disabled(!b.connected || radio.locked)
                 if !radio.strategyStatus.isEmpty {
@@ -79,6 +80,7 @@ struct RadioView: View {
                         Text("“Should I push?” then “Why?”")
                         Text("“Am I catching him?” or “Is the car behind closing?”")
                         Text("“What if there’s a safety car?” or “What tires is he on?”")
+                        Text("“Is it going to rain?” or “Should we go to inters?”")
                         Text("“Tire life” or “Can we make it to the end?”")
                         Text("“One stop or two?” for our race plan")
                         Text("“How’s my fuel?” or “Do I need to save fuel?”")

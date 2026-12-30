@@ -65,6 +65,19 @@ import FoundationNetworking
         precondition(show(&t,board(),advice:maybe,at:13).kind == .hold)
         precondition(show(&t,board(),advice:Advice(.box,"Car behind has pitted. Box this lap for hards.",""),at:13).kind == .box)
 
+        // Rain decides first. It replaces a dry stop, and settled weather leaves room for tactics.
+        s = RaceSituation(session:1,driver:0,lap:10,position:5,total:29,goal:.automatic)
+        s.weather = RainCall(.hold,.stayOut,"Stay out. Rain likely by lap 12.","Reason.")
+        precondition(show(&t,stopping,s,at:12.1).headline == "Stay out. Rain likely by lap 12")
+        precondition(show(&t,stopping,s,tactics:false,at:12.2).headline == "Box this lap")
+        s.weather = RainCall(.intermediates,.box,"Box this lap for inters.","Reason.")
+        precondition(show(&t,board(),s,advice:attack,at:12.3).kind == .box)
+        s.weather = RainCall(.likely,.monitor,"Rain likely within 5 minutes.","Reason.",overrides:false)
+        precondition(show(&t,stopping,s,at:12.4).headline == "Box this lap" && show(&t,board(),s,at:12.5).kind == .hold)
+        s.weather = RainCall(.right,.stayOut,"Stay out. Right tires.","Reason.")
+        let wet = board { $0.rain = true }
+        precondition(show(&t,wet,s,at:12.6).kind == .rain && show(&t,wet,s,advice:attack,at:12.7).kind == .attack)
+
         // Tires that reach the finish are not a warning.
         let two = TireForecast(lapsLeft:2,reason:"Reason.",reached:false)
         precondition(show(&t,board(),forecast:two,at:14).kind == .tires)

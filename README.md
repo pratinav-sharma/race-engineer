@@ -81,6 +81,19 @@ A box call stays on screen and in the lap call until you stop or its lap passes.
 
 Calls wait for a clear moment and are dropped after ten seconds. A box order cuts off a routine lap call. Quiet mode keeps only the box calls. There are none on lap one or the last lap, during a caution or in the wet, and drive-through and stop-go penalties are ignored. The gap and lap limits are starting estimates. The 58-second strategy demo includes a rival stop at about 8 seconds.
 
+## Rain calls
+
+Apex reads the game's own forecast and warns once when rain is likely, with the time and the lap. If your planned stop falls just before the rain, it says “Stay out, don't take new slicks”, so one stop covers both. A chance under 60% is shown but not acted on.
+
+The game reports the weather, not how wet the track is, so lap times decide the tire change:
+
+- **Slicks to inters** when cars on inters are at least 0.5s a lap faster than you, or your lap is 10% slower than your dry pace. Pirelli puts the real crossover at 110 to 112%. Two rivals must agree, or one must be 3s faster. Heavy rain calls it straight away.
+- **Inters to wets** when cars on wets are faster, your inters have lost 10% since the rain began, or a storm has lasted a lap.
+- **Back to slicks** when cars on slicks are faster, or you are within 8% of your dry pace, unless more rain is likely within ten minutes.
+- **Stay out** through a shower due to pass within five minutes unless slicks lose more than the extra stop costs, and when too few laps remain to win back the stop.
+
+Rival pace is compared with each car's own dry laps. Laps with a stop, an out lap, a caution or a penalty for track limits on your car don't count. Under a safety car the stop is cheap, so light rain is enough to change. Calls name only tires you still have, and running inters or wets lifts the two-compound rule. Ask “Is it going to rain?” or “Should we go to inters?” at any time. Except for the crossover, the limits are starting estimates and need a recorded wet race. The 102-second **Rain demo** on the connection page runs through every step.
+
 ## Spotter
 
 In a race, Apex says “Car left.” or “Car right.” as a car draws alongside, “Both sides.” when you are three wide, and “Clear.” once there is room. If it stays there, “Still left.” repeats every five seconds. An amber bar fills that edge of the Race screen for as long as the car is there. Turn it off with **Spotter** on the Radio page. **Important calls only** keeps it on.
@@ -139,7 +152,7 @@ Proactive tactics use local rules and require three seconds of stable evidence, 
 1. Open the repository on your Mac and select Apex.xcodeproj in Xcode. Select the blue Apex project, the Apex app target, then Signing & Capabilities. Choose your Apple Account team and change the bundle ID if Xcode says it is taken.
 2. Connect and trust the iPhone. Enable Developer Mode if prompted. Select the connected iPhone as the run destination and press ⌘R. Keep Apex open, preferably on power. Use the phone speaker or pair headphones to the phone.
 3. Tap the connection label on Race, then **36s demo**. Expect P6, a safety car at 9 seconds with “Box this lap for hards”, “Safety car coming in. Stay out.” at 13 because the stop wasn’t made, a planned pit reminder at 18, left wing damage at 24 and a penalty at 30. The demo uses simulated values. Open the connection page again and tap **Exit demo and connect game**. This resets the listener.
-4. Set up the game as described below. Allow Local Network access if asked. Begin a Grand Prix. From the first moving lap check that the lap, position and all four tire percentages agree with the game. Lap speech starts on the next observed consecutive lap in an active race. There is no lap announcement during caution, rain does not trigger a pit reminder, and practice is silent.
+4. Set up the game as described below. Allow Local Network access if asked. Begin a Grand Prix. From the first moving lap check that the lap, position and all four tire percentages agree with the game. Lap speech starts on the next observed consecutive lap in an active race. There is no lap announcement during caution, rain replaces the pit reminder with tire calls, and practice is silent.
 5. Enable **Hands-free race radio** before starting the demo or race. Grant microphone and speech permissions when prompted. Listening requires fresh session and lap data in a race or demo. Leave Apex open. Say “gap behind”, “tires”, “pit plan”, “battery”, “last lap”, “wing” or “status”. Leave a short pause after each question. The mic pauses during replies. In a noisy room enable **Require “Engineer” first** and say “Engineer, gap behind”.
 6. Say “quiet” to skip routine lap updates and proactive tactics while retaining incident alerts, imminent planned stops and direct answers. “Normal radio” restores them. “Stop listening” disables the microphone even in noisy-room mode. Mute voice silences output only. Backgrounding disables hands-free. No audio is uploaded or recorded. Topic buttons remain available without speech permissions.
 
