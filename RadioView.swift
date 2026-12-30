@@ -68,6 +68,7 @@ struct RadioView: View {
                 Toggle("Hands-free race radio",isOn:$radio.handsFree).disabled(radio.locked)
                 Toggle("Require “Engineer” first",isOn:$radio.noisyRoom)
                 Toggle("Important calls only",isOn:$radio.quiet)
+                Toggle("Spotter: car left, car right",isOn:$radio.spotterCalls)
                 Toggle("Mute voice",isOn:$radio.muted)
             }.font(.text(16)).tint(Palette.green)
             VoiceRow(voice:radio.voice) { choosing = true }

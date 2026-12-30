@@ -30,10 +30,10 @@ final class Radio: ObservableObject {
     private var callTracker = CallTracker()
     // Packets are arriving, but none of them can be decoded.
     var wrongFormat: Bool { unread > 0 && last == 0 }
-    @Published var muted = false { didSet { if muted { silence() } } }
+    @Published var muted = false { didSet { if muted { silence(); voice.disarm(); armedUntil = 0; armAfter = 0 } } }
     @Published var recording = false
     @Published var note = ""
-    let voice = EngineerVoice(renderer: naturalRenderer())
+    let voice = EngineerVoice(renderer: naturalRenderer(), quickLines: Spotter.Call.allCases.map(\.rawValue))
     var listener: NWListener?
     var peers = [ObjectIdentifier:NWConnection]()
     var race = Race()
@@ -77,11 +77,17 @@ final class Radio: ObservableObject {
         didSet { conversation = Conversation(); resetStrategy() }
     }
     @Published var tacticalCalls = true
+    @Published var spotterCalls = true { didSet { if !spotterCalls { restSpotter() } } }
+    // Which side has a car right now.
+    @Published private(set) var alongside = Spotter.Side.none
+    private var spotter = Spotter()
+    private var armedUntil = 0.0
+    private var armAfter = 0.0
     @Published var useAI = true {
         didSet { cancelRequest() }
     }
     var settings: PlayerSettings {
-        get { PlayerSettings(goal:raceGoal,quiet:quiet,noisyRoom:noisyRoom,tactics:tacticalCalls,useAI:useAI) }
+        get { PlayerSettings(goal:raceGoal,quiet:quiet,noisyRoom:noisyRoom,tactics:tacticalCalls,useAI:useAI,spotter:spotterCalls) }
         set {
             // Setting the same value again would interrupt the radio.
             if raceGoal != newValue.goal { raceGoal = newValue.goal }
@@ -89,6 +95,7 @@ final class Radio: ObservableObject {
             if noisyRoom != newValue.noisyRoom { noisyRoom = newValue.noisyRoom }
             if tacticalCalls != newValue.tactics { tacticalCalls = newValue.tactics }
             if useAI != newValue.useAI { useAI = newValue.useAI }
+            if spotterCalls != newValue.spotter { spotterCalls = newValue.spotter }
         }
     }
     @Published private(set) var advice: Advice?
@@ -198,6 +205,37 @@ final class Radio: ObservableObject {
             try voice.speak(message)
         } catch { note = error.localizedDescription }
     }
+    private func restSpotter() {
+        spotter = Spotter()
+        armedUntil = 0
+        armAfter = 0
+        if alongside != .none { alongside = .none }
+        voice.disarm()
+    }
+
+    // Runs on every motion packet, so a call never waits for the screen's own clock.
+    private func watchSides(_ time: Double) {
+        guard spotterCalls else { return }
+        let call = spotter.observe(race,busy:voice.inCall,at:time)
+        if alongside != spotter.side { alongside = spotter.side }
+        guard !muted else { return }
+        if spotter.near {
+            // A phone call or new headphones can stop the sound output, so check again.
+            if time >= armAfter, armedUntil == 0 || !voice.isArmed {
+                armAfter = time + 1
+                do {
+                    let audio = AVAudioSession.sharedInstance()
+                    if !handsFree { try audio.setCategory(.playback, options: [.mixWithOthers]) }
+                    try audio.setActive(true)
+                    voice.arm()
+                } catch { note = error.localizedDescription }
+            }
+            armedUntil = time + 15
+        }
+        // The microphone stays on, and these words are taken out of what it hears.
+        if let call { voice.cutIn(call.rawValue) }
+    }
+
     // A sample gives way to a call that is being spoken, and any later call cuts it off.
     func playSample(_ id: String) {
         guard !voice.inCall else { return }
@@ -245,7 +283,7 @@ final class Radio: ObservableObject {
             pauseMic()
             prompt = ""
         }
-        guard !listening, time >= max(micAfter,commands.retryAt), time >= alerts.holdUntil else { return }
+        guard !listening, !voice.spotting, time >= max(micAfter,commands.retryAt), time >= alerts.holdUntil else { return }
         commands.begin(requireEngineer: noisyRoom && time >= addressUntil) { [weak self] error, intent in
             guard let self else { return }
             self.listening = false
@@ -583,6 +621,7 @@ final class Radio: ObservableObject {
         peerSeen.removeAll()
         source = nil
         silence()
+        restSpotter()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         UIApplication.shared.isIdleTimerDisabled = false
     }
@@ -746,11 +785,12 @@ final class Radio: ObservableObject {
             withUnsafeBytes(of: &size) { capture.append(contentsOf: $0) }
             capture.append(data)
             if capture.count >= 65536 { flushCapture() }
-            if savedBytes >= 256000000 { save() }
+            if savedBytes >= 400000000 { save() }
         }
         if !demo && session != race.uid { session = race.uid; updateLock() }
         guard !locked else { return true }
         let packet = Int(data[data.startIndex+6])
+        if packet == 0 && event == ACCEPT { watchSides(time); return true }
         updateReport(packet:packet,event:event,at:time)
         fuel.observe(race,packet:packet,event:event,at:time)
         stint.observe(race,packet:packet,event:event,at:time)
@@ -780,7 +820,7 @@ final class Radio: ObservableObject {
     func refresh() {
         if demo && tick < (strategyDemo ? 580 : 360) {
             var bytes = [UInt8](repeating:0,count:1460)
-            for id: Int32 in [1,6,7,10,11,12,2,3] {
+            for id: Int32 in [1,6,7,10,11,12,2,0,3] {
                 let n = strategyDemo ? strategyPacket(Int32(tick),id,&bytes,1460)
                                      : demoPacket(Int32(tick),id,&bytes,1460)
                 if n > 0 { consume(Data(bytes.prefix(Int(n)))) }
@@ -792,6 +832,9 @@ final class Radio: ObservableObject {
             ip = address()
             lastIPCheck = time
         }
+        spotter.expire(at:time)
+        if alongside != spotter.side { alongside = spotter.side }
+        if armedUntil > 0, time >= armedUntil { armedUntil = 0; voice.disarm() }
         diagnostics = "\(count) accepted  ·  \(invalid) incompatible"
         // A message about a question that is over must not linger.
         if request == nil, !strategyStatus.isEmpty, time-statusSince >= 6 { strategyStatus = "" }
@@ -839,7 +882,7 @@ final class Radio: ObservableObject {
             capture = Data()
             began = now
             recording = true
-            note = "Recording locally • 256 MB limit"
+            note = "Recording locally • 400 MB limit"
         } catch { note = error.localizedDescription }
     }
     private func flushCapture() {
