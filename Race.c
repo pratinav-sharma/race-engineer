@@ -528,49 +528,60 @@ int strategyPacket(int tick,int id,uint8_t *p,int cap){
     p[7]=83;
     put32(p+23,(unsigned)tick);
     int lap=tick<180?1+tick/60:tick<430?4:tick<490?5:6;
-    int pos=lap>=5?5:6;
+    // Our stop, late on lap four. The tires change halfway through it.
+    int stopped=tick>=425;
     uint8_t *a=p+29;
     float progress=tick<180?tick/60.f:tick<430?3+(tick-180)/250.f:4+(tick-430)/60.f;
-    // The pass for P5, down the right of the car ahead.
+    // The pass for P5, down the right of the car leaving the pits.
     if(id==0){
         memset(a,0,60*22);
         putCar(a,0,0,0);
-        if(tick>=390&&tick<470)putCar(a,tick<430?2:1,0.5f*(430-tick),-2.6f);
+        if(tick>=475&&tick<530)putCar(a,2,0.5f*(478-tick),-2.6f);
     }else if(id==1){
         p[32]=6;p[682]=4;p[683]=5;p[684]=8;
     }else if(id==2){
-        a[32]=(uint8_t)pos;a[33]=(uint8_t)lap;
-        put32(a,lap==1?0:lap==3?90400:lap==4?90600:90100);
-        put32(a+14,1200);
-        uint8_t *front=a+57*2;
-        put32(front,90000);
-        front[32]=(uint8_t)(pos-1);front[33]=(uint8_t)lap;
-        const int slots[]={1,3,4};
-        const unsigned gaps[]={4500,10500,9000};
-        for(int i=0;i<3;i++){
-            uint8_t *rear=a+57*slots[i];
-            rear[32]=(uint8_t)(pos+1+i);rear[33]=(uint8_t)lap;rear[45]=2;
-            put32(rear+14,gaps[i]);
+        // Each car's gap to the one in front. The two cars around us stop on lap five, so
+        // we lead them at the flag. Slot 0 is ours, and the others at the back stop first.
+        static const struct{int until,first,slot[5];unsigned gap[5];} order[]={
+            {100,5,{2,0,1,3,4},{0,1200,2000,10500,9000}},
+            {395,5,{2,0,1,3,4},{0,1200,4500,10500,9000}},
+            {425,5,{2,0,1,3,4},{0,1200,4500,32500,9000}},
+            {465,5,{2,1,0,3,4},{0,5700,17500,15000,9000}},
+            {478,5,{2,0,1,3,4},{0,1400,5300,8000,9000}},
+            {580,5,{0,2,1,3,4},{6000,600,6100,8000,9000}},
+        };
+        static const struct{int slot,in,out;} lane[]={{1,80,100},{3,385,405},{4,385,405},{0,410,440},{1,450,475},{2,455,475}};
+        int k=0;
+        while(tick>=order[k].until)k++;
+        for(int i=0;i<5;i++){
+            uint8_t *car=a+57*order[k].slot[i];
+            car[32]=(uint8_t)(order[k].first+i);car[33]=(uint8_t)lap;car[35]=0;car[45]=2;
+            put32(car+14,order[k].gap[i]);
         }
-        // The car behind stops on lap two, close enough to threaten an undercut.
-        if(tick<100)put32(front-57+14,2000);
-        if(tick>=80&&tick<100)front[34-57]=1;
-        if(tick>=90)front[35-57]=1;
+        for(unsigned i=0;i<sizeof lane/sizeof *lane;i++){
+            uint8_t *car=a+57*lane[i].slot;
+            if(tick>=lane[i].in&&tick<lane[i].out)car[34]=1;
+            if(tick>=(lane[i].in+lane[i].out)/2)car[35]++;
+        }
+        put32(a+57*2,90000);
+        const unsigned last[]={0,0,90100,90400,90600,99200,102700};
+        put32(a,last[lap]);
         if(tick>=550)a[45]=3;
     }else if(id==7){
         // Enough to finish with about 0.7 laps to spare.
         putFloat(a+5,10.72f-1.6f*progress);
-        a[27]=(uint8_t)(lap-1);
+        a[26]=stopped?16:17;
+        a[27]=(uint8_t)(stopped?(lap>4?lap-5:0):lap-1);
         putFloat(a+37,2800000-1500*tick);
     }else if(id==10){
-        for(int i=0;i<4;i++)putFloat(a+4*i,20.f-2*i+progress*(5.f-i*0.5f));
+        for(int i=0;i<4;i++)putFloat(a+4*i,stopped?(tick-425)*(0.1f-i*0.01f):20.f-2*i+progress*(5.f-i*0.5f));
     }else if(id==12){
         // Compressed like the laps: the soft lasts two, so our plan agrees with lap four.
         const uint8_t usable[4]={12,12,20,2};
         const int delta[4]={0,-400,900,-1000};
         for(int j=0;j<4;j++){
             uint8_t *set=p+30+10*j;
-            set[2]=j?0:20; set[6]=usable[j];
+            set[2]=j?0:20; set[6]=usable[j]; set[9]=j==(stopped?3:0);
             set[7]=(uint8_t)(delta[j]&255); set[8]=(uint8_t)((delta[j]>>8)&255);
         }
     }
