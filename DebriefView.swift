@@ -4,6 +4,7 @@ struct DebriefView: View {
     let report: Debrief
     let demo: Bool
     var synced = false
+    var live = false
     var free: Int?
     var prices: PassPrices?
     var offer: () -> Void = {}
@@ -35,6 +36,7 @@ struct DebriefView: View {
                 Text(demo ? "From the demo. Your last race is still saved." : synced ? "Saves to your account after the race." : "Saved on this iPhone.")
                     .font(.text(13)).foregroundColor(Palette.muted)
                 if let free, free < FreeRaces.limit { FreeRacePanel(left:free,prices:prices,offer:offer) }
+                EngineerScore(report:report,live:live)
                 if report.laps.count > 1 {
                     Panel {
                         SectionLabel("Position by lap")
@@ -72,6 +74,63 @@ struct DebriefView: View {
     }
 }
 
+// What the engineer said, whether the player did it, and the places it was worth.
+struct EngineerScore: View {
+    let report: Debrief
+    let live: Bool
+
+    private func signed(_ value: Int) -> String { value > 0 ? "+\(value)" : value < 0 ? "−\(-value)" : "0" }
+    private func tint(_ value: Int) -> Color { value > 0 ? Palette.green : value < 0 ? Palette.amber : Palette.muted }
+
+    var body: some View {
+        let pits = report.pitCalls, battles = report.battleCalls
+        if !pits.isEmpty || !battles.isEmpty {
+            Panel {
+                SectionLabel("Engineer’s calls")
+                if let score = report.engineer {
+                    HStack(alignment:.center,spacing:14) {
+                        Text(signed(score.places)).font(.display(64,.black)).foregroundColor(tint(score.places))
+                            .fixedSize().frame(height:52)
+                        Text("\(abs(score.places) == 1 ? "place" : "places") from the \(score.calls == 1 ? "call" : "\(score.calls) calls") you followed")
+                            .font(.text(17,.semibold)).fixedSize(horizontal:false,vertical:true)
+                    }.accessibilityElement(children:.combine)
+                }
+                ForEach(pits) { call in
+                    line("L\(call.lap) · \(call.title)",said:call.text,call.outcome(live:live),
+                         places:call.state == .scored ? call.places : nil,counted:call.followed == true)
+                }
+                ForEach(battles,id:\.title) { item in
+                    line(item.title,said:nil,item.detail,places:item.places,counted:true)
+                }
+                if !pits.isEmpty {
+                    Text("Compared with the same cars once everyone has made the same stops, or at the flag. Calls you didn’t follow are not in the total.")
+                        .font(.text(13)).foregroundColor(Palette.muted)
+                }
+            }
+        }
+    }
+
+    private func line(_ title: String, said: String?, _ detail: String, places: Int?, counted: Bool) -> some View {
+        VStack(alignment:.leading,spacing:10) {
+            Rectangle().fill(Palette.line).frame(height:1)
+            HStack(alignment:.top,spacing:12) {
+                VStack(alignment:.leading,spacing:3) {
+                    Text(title).font(.text(13,.semibold)).foregroundColor(Palette.muted)
+                    if let said { Text("“\(said)”").font(.text(16,.semibold)) }
+                    Text(detail).font(.text(14)).foregroundColor(said == nil ? Palette.white : Palette.muted)
+                }.fixedSize(horizontal:false,vertical:true)
+                Spacer(minLength:0)
+                if let places {
+                    // Grows with the words beside it, unlike the fixed race displays.
+                    Text(signed(places)).font(.custom(Font.Heavy.extra.rawValue,size:28,relativeTo:.body).monospacedDigit())
+                        .foregroundColor(counted ? tint(places) : Palette.muted)
+                        .fixedSize().padding(.vertical,-6)
+                }
+            }
+        }.accessibilityElement(children:.combine)
+    }
+}
+
 struct PositionChart: View {
     let laps: [Debrief.Lap]
     private var top: Int { laps.map { min($0.start,$0.end) }.min() ?? 1 }
@@ -97,7 +156,7 @@ struct PositionChart: View {
                             Rectangle().fill(Palette.line).frame(height:1).offset(y:y(place,space.size))
                         }
                         line(space.size).stroke(Palette.white,style:StrokeStyle(lineWidth:3,lineJoin:.round))
-                        ForEach(laps.filter { $0.pit }) { lap in
+                        ForEach(Debrief.stops(in:laps)) { lap in
                             Circle().fill(Palette.panel).overlay(Circle().strokeBorder(Palette.white,lineWidth:3))
                                 .frame(width:12,height:12)
                                 .offset(x:x(lap.number+1,space.size)-6,y:y(lap.end,space.size)-6)

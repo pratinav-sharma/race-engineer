@@ -87,6 +87,11 @@ struct Dashboard: View {
         return radio.races.left
     }
 
+    // Whether the race in the debrief is the one being driven.
+    private var reportLive: Bool {
+        radio.board.connected && radio.board.racing && !radio.report.finished && radio.board.session == radio.report.session
+    }
+
     private func save() {
         Task {
             await account.renew()
@@ -128,7 +133,7 @@ struct Dashboard: View {
         case .radio: RadioView(radio:radio)
         case .debrief:
             DebriefTab(radio:radio) {
-                DebriefView(report:radio.report,demo:radio.demo,synced:account.signedIn,
+                DebriefView(report:radio.report,demo:radio.demo,synced:account.signedIn,live:reportLive,
                             free:free,prices:pass.prices,offer:{ show(.offer) })
             }
         }

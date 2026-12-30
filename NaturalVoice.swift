@@ -150,6 +150,9 @@ final class NaturalVoice: ObservableObject {
         }
     }
 
+    // The sound of a fixed line, if it is ready.
+    func prepared(_ line: String) -> [Float]? { isReady ? clips[line] : nil }
+
     func cancel() {
         current?.cancel()
         current = nil
@@ -202,6 +205,9 @@ final class LinePlayer {
     private var waiting = 0
     private var complete = false
     private var over = false
+    private var held = false
+    private var heldSince = 0.0
+    private var lost = 0.0 // Time spent paused since the end was last worked out.
 
     // `done` is called once, with false if the line should be said again, for example after a
     // headphone change. A phone call or Siri ends the line for good.
@@ -235,9 +241,33 @@ final class LinePlayer {
         if waiting == 0 { close(queued > 0); return }
         play()
         // The system may never report the end. Don't let that silence the radio.
-        DispatchQueue.main.asyncAfter(deadline: .now() + Double(queued)/NaturalVoice.sampleRate + 1) { [weak self] in
-            self?.close(true)
+        expire(after: Double(queued)/NaturalVoice.sampleRate + 1)
+    }
+
+    private func expire(after delay: Double) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+            guard let self, !self.over else { return }
+            let more = self.held ? 1 : self.lost
+            guard more > 0 else { self.close(true); return }
+            if !self.held { self.lost = 0 }
+            self.expire(after: more)
         }
+    }
+
+    // Pause for the spotter. The line keeps being made meanwhile.
+    func hold() {
+        guard !held else { return }
+        held = true
+        heldSince = ProcessInfo.processInfo.systemUptime
+        if engine.isRunning { node.pause() }
+    }
+
+    func release() {
+        guard held, !over else { return }
+        held = false
+        lost += ProcessInfo.processInfo.systemUptime - heldSince
+        if engine.isRunning { node.play(); return }
+        if complete || Double(queued) >= NaturalVoice.sampleRate*NaturalVoice.headStart { play() }
     }
 
     // The line ran dry before it was complete. Give up if nothing follows.
@@ -259,7 +289,7 @@ final class LinePlayer {
     }
 
     private func play() {
-        guard !over, !engine.isRunning else { return }
+        guard !over, !held, !engine.isRunning else { return }
         do { try engine.start() } catch {
             // Report later, never from inside the caller's own call.
             DispatchQueue.main.async { [weak self] in self?.close(false) }
@@ -285,5 +315,53 @@ final class LinePlayer {
         guard !over else { return }
         stop()
         done(whole)
+    }
+}
+
+// Plays the spotter's prepared calls on an engine that is already running. Main thread only.
+final class SpotPlayer {
+    private let engine = AVAudioEngine()
+    private let node = AVAudioPlayerNode()
+    private let format = AVAudioFormat(standardFormatWithSampleRate: NaturalVoice.sampleRate, channels: 1)!
+    private var turn = 0
+
+    init() {
+        engine.attach(node)
+        engine.connect(node, to: engine.mainMixerNode, format: format)
+    }
+
+    var isRunning: Bool { engine.isRunning }
+
+    // Also recovers after a headphone change, which stops the engine.
+    @discardableResult func start() -> Bool {
+        if !engine.isRunning { try? engine.start() }
+        return engine.isRunning
+    }
+
+    func stop() {
+        turn += 1
+        node.stop()
+        engine.stop()
+    }
+
+    // Replaces a call that is still playing. False means nothing was played.
+    func play(_ samples: [Float], _ done: @escaping () -> Void) -> Bool {
+        guard start(), !samples.isEmpty,
+              let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: AVAudioFrameCount(samples.count)) else { return false }
+        buffer.frameLength = AVAudioFrameCount(samples.count)
+        samples.withUnsafeBufferPointer { buffer.floatChannelData![0].update(from: $0.baseAddress!, count: samples.count) }
+        turn += 1
+        let current = turn
+        let end: () -> Void = { [weak self] in
+            guard let self, self.turn == current else { return }
+            self.turn += 1
+            done()
+        }
+        node.stop()
+        node.scheduleBuffer(buffer, completionCallbackType: .dataPlayedBack) { _ in DispatchQueue.main.async(execute: end) }
+        node.play()
+        // The system may never report the end.
+        DispatchQueue.main.asyncAfter(deadline: .now() + Double(samples.count)/NaturalVoice.sampleRate + 0.5, execute: end)
+        return true
     }
 }

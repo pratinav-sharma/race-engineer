@@ -11,7 +11,7 @@ The first launch asks which device you play on and shows the exact settings to e
 - **Race** shows one large call and its reason. Solid red means act now. Turn the phone sideways to prop it by the TV.
 - **Strategy** has our race plan, the pit plan, rejoin estimate, undercut and overcut, race goal, **Advise me** and tactics settings.
 - **Radio** has the question buttons, recent calls, hands-free, mute and voice settings.
-- **Debrief** has the position chart and lap list.
+- **Debrief** has the engineer's scorecard, the position chart and the lap list.
 - Tap the connection label at the top of Race for the address, demos, **Restart**, **Record** and **Set up a device**.
 
 Player accounts are built but not live yet. When you run from Xcode, sign in with any email and the code 123456 to try them. See [ACCOUNTS.md](ACCOUNTS.md).
@@ -37,7 +37,19 @@ To sell it for real:
 1. Turn on **Hands-free race radio**, grant permissions and select **Run strategy demo** from the connection page. Six simulated laps run through the real decoder. The longer fourth lap begins about 18 seconds in.
 2. On lap four, wait for the lap call to finish. Say “Undercut”. When Apex asks how many seconds the stop costs, answer “Twenty seconds” within 15 seconds. With **Require “Engineer” first**, prefix both phrases with “Engineer”. You can also open **Strategy**, choose 20 seconds and tap Undercut.
 3. Expect an estimated P8 exit with room on both sides. Try “And the other one?” to compare an overcut. Try “Tire life” or “Can we make it to the end?” The demo is scripted and its result does not depend on your choices.
-4. Open **Demo debrief** after the P5 finish. Look for the position gained on lap four and pace changes between clean laps. Exit demo to receive PS5 data. The rehearsal leaves the saved live report intact.
+4. Open **Demo debrief** after the P5 finish. Look for the engineer's scorecard, the places gained after the lap-four stop and pace changes between clean laps. Exit demo to receive PS5 data. The rehearsal leaves the saved live report intact.
+
+## The engineer's scorecard
+
+After a race, Debrief lists each pit call the engineer made, whether you followed it, and how many places it won or lost. The total counts only calls you followed, and each rival counts once.
+
+- A stop drops you down the order until others stop too, so Apex doesn't score it straight away. Each rival is settled a full lap after both cars have made the same number of stops, or at the flag. Rivals that had already stopped are compared as if you had paid for your stop.
+- Staying out is compared only with cars that stopped while the call was live. If nobody did, it changed nothing.
+- **Followed** means a stop by the end of the next lap for a box call, or no stop until green for “Stay out” under caution. An attack counts as followed when the battery goes to overtake. Telemetry can't show whether you followed a defend call, so those never count in the total.
+- A flashback takes back the calls made after the point it returns to. A red flag or a retirement leaves open calls unscored.
+- It can't tell you how the other choice would have gone. This is tested with synthetic races and hasn't been checked against a recorded one.
+
+To score a new kind of call, pass its `Advice` to `score(_:about:)` in `Apex.swift` where it is spoken. Calls that go through `report(_:for:topic:usedAI:)` are scored already.
 
 ## Time trial coach
 
@@ -83,6 +95,30 @@ Apex watches the cars directly ahead and behind and speaks up as they enter the 
 A box call stays on screen and in the lap call until you stop or its lap passes. Apex learns where the pit entry is from the cars it sees turning in, so it says “next lap” once you are past it. Until then it assumes 400 metres before the line.
 
 Calls wait for a clear moment and are dropped after ten seconds. A box order cuts off a routine lap call. Quiet mode keeps only the box calls. There are none on lap one or the last lap, during a caution or in the wet, and drive-through and stop-go penalties are ignored. The gap and lap limits are starting estimates. The 58-second strategy demo includes a rival stop at about 8 seconds.
+
+## Rain calls
+
+Apex reads the game's own forecast and warns once when rain is likely, with the time and the lap. If your planned stop falls just before the rain, it says “Stay out, don't take new slicks”, so one stop covers both. A chance under 60% is shown but not acted on.
+
+The game reports the weather, not how wet the track is, so lap times decide the tire change:
+
+- **Slicks to inters** when cars on inters are at least 0.5s a lap faster than you, or your lap is 10% slower than your dry pace. Pirelli puts the real crossover at 110 to 112%. Two rivals must agree, or one must be 3s faster. Heavy rain calls it straight away.
+- **Inters to wets** when cars on wets are faster, your inters have lost 10% since the rain began, or a storm has lasted a lap.
+- **Back to slicks** when cars on slicks are faster, or you are within 8% of your dry pace, unless more rain is likely within ten minutes.
+- **Stay out** through a shower due to pass within five minutes unless slicks lose more than the extra stop costs, and when too few laps remain to win back the stop.
+
+Rival pace is compared with each car's own dry laps. Laps with a stop, an out lap, a caution or a penalty for track limits on your car don't count. Under a safety car the stop is cheap, so light rain is enough to change. Calls name only tires you still have, and running inters or wets lifts the two-compound rule. Ask “Is it going to rain?” or “Should we go to inters?” at any time. Except for the crossover, the limits are starting estimates and need a recorded wet race. The 102-second **Rain demo** on the connection page runs through every step.
+
+## Spotter
+
+In a race, Apex says “Car left.” or “Car right.” as a car draws alongside, “Both sides.” when you are three wide, and “Clear.” once there is room. If it stays there, “Still left.” repeats every five seconds. An amber bar fills that edge of the Race screen for as long as the car is there. Turn it off with **Spotter** on the Radio page. **Important calls only** keeps it on.
+
+- **When it speaks.** It reads every car's position from the game's motion packet. A car counts as alongside when its centre is within 5.5 metres of yours lengthways and 7 metres sideways. A car that is closing is called up to 0.3 seconds sooner, to cover the time the words take. Once called, a car has to drop further away before it is cleared. A car passing at more than 20 metres a second is not called.
+- **Going first.** The calls are prepared when the voice loads and the sound output is started as a car comes near. A new car pauses whatever the engineer is saying, which then carries on. “Clear.” waits for the engineer, and is dropped after two seconds.
+- **Silent** during cautions, in the pits, in a spin, below 8 metres a second and outside races. It has no left or right for a car on a bridge or facing the other way.
+- **Checked** against a recorded 2026 race start, where left and right agree with the steering. Not yet tried in a live race, and the distances are starting estimates. The Mac receiver has no spotter.
+
+Both demos include it: a car on the right about 21 seconds into the 36-second demo, and a pass about 42 seconds into the strategy demo.
 
 ## Fuel calls
 
@@ -131,7 +167,7 @@ Proactive tactics use local rules and require three seconds of stable evidence, 
 1. Open the repository on your Mac and select Apex.xcodeproj in Xcode. Select the blue Apex project, the Apex app target, then Signing & Capabilities. Choose your Apple Account team and change the bundle ID if Xcode says it is taken.
 2. Connect and trust the iPhone. Enable Developer Mode if prompted. Select the connected iPhone as the run destination and press ⌘R. Keep Apex open, preferably on power. Use the phone speaker or pair headphones to the phone.
 3. Tap the connection label on Race, then **36s demo**. Expect P6, a safety car at 9 seconds with “Box this lap for hards”, “Safety car coming in. Stay out.” at 13 because the stop wasn’t made, a planned pit reminder at 18, left wing damage at 24 and a penalty at 30. The demo uses simulated values. Open the connection page again and tap **Exit demo and connect game**. This resets the listener.
-4. Set up the game as described below. Allow Local Network access if asked. Begin a Grand Prix. From the first moving lap check that the lap, position and all four tire percentages agree with the game. Lap speech starts on the next observed consecutive lap in an active race. There is no lap announcement during caution, rain does not trigger a pit reminder, and practice is silent.
+4. Set up the game as described below. Allow Local Network access if asked. Begin a Grand Prix. From the first moving lap check that the lap, position and all four tire percentages agree with the game. Lap speech starts on the next observed consecutive lap in an active race. There is no lap announcement during caution, rain replaces the pit reminder with tire calls, and practice is silent.
 5. Enable **Hands-free race radio** before starting the demo or race. Grant microphone and speech permissions when prompted. Listening requires fresh session and lap data in a race or demo. Leave Apex open. Say “gap behind”, “tires”, “pit plan”, “battery”, “last lap”, “wing” or “status”. Leave a short pause after each question. The mic pauses during replies. In a noisy room enable **Require “Engineer” first** and say “Engineer, gap behind”.
 6. Say “quiet” to skip routine lap updates and proactive tactics while retaining incident alerts, imminent planned stops and direct answers. “Normal radio” restores them. “Stop listening” disables the microphone even in noisy-room mode. Mute voice silences output only. Backgrounding disables hands-free. No audio is uploaded or recorded. Topic buttons remain available without speech permissions.
 
@@ -166,7 +202,7 @@ If the app says Listening, start driving and check the address again. Avoid gues
 
 ## Recording and diagnostics
 
-On iPhone tap Record before driving and Save at the end. Look in Files → On My iPhone → Apex. Capture uses 64 KiB batches up to about 256 MB. Leaving the foreground stops the receiver and saves. A crash can lose the last batch. Recordings contain game session data, including other cars. Keep them private. No microphone audio is saved. Restart before each replay and turn off PS5 telemetry while replaying.
+On iPhone tap Record before driving and Save at the end. Look in Files → On My iPhone → Apex. Capture uses 64 KiB batches up to about 400 MB, roughly an hour. Leaving the foreground stops the receiver and saves. A crash can lose the last batch. Recordings contain game session data, including other cars. Keep them private. No microphone audio is saved. Restart before each replay and turn off PS5 telemetry while replaying.
 
 ~~~sh
 python3 replay.py 192.168.1.42

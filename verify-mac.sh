@@ -13,12 +13,18 @@ xcrun swiftc -import-objc-header Race.h Stint.swift PitStrategy.swift Strategy.s
 DerivedData/SafetyCarTests
 xcrun swiftc -import-objc-header Race.h Stint.swift PitStrategy.swift Strategy.swift SafetyCar.swift RivalWatch.swift RivalTests.swift DerivedData/StrategyRace.o -o DerivedData/RivalTests
 DerivedData/RivalTests
+xcrun swiftc -import-objc-header Race.h Stint.swift PitStrategy.swift Strategy.swift SafetyCar.swift RainPlan.swift Board.swift RaceCall.swift RainTests.swift DerivedData/StrategyRace.o -o DerivedData/RainTests
+DerivedData/RainTests
+xcrun swiftc -import-objc-header Race.h Spotter.swift SpotterTests.swift DerivedData/StrategyRace.o -o DerivedData/SpotterTests
+DerivedData/SpotterTests
 xcrun swiftc -import-objc-header Race.h Stint.swift PitStrategy.swift Strategy.swift SafetyCar.swift RacePlan.swift RacePlanTests.swift DerivedData/StrategyRace.o -o DerivedData/RacePlanTests
 DerivedData/RacePlanTests
 xcrun swiftc -import-objc-header Race.h Stint.swift PitStrategy.swift Strategy.swift FuelWatch.swift FuelTests.swift DerivedData/StrategyRace.o -o DerivedData/FuelTests
 DerivedData/FuelTests
 xcrun swiftc -import-objc-header Race.h Debrief.swift DebriefTests.swift DerivedData/StrategyRace.o -o DerivedData/DebriefTests
 DerivedData/DebriefTests
+xcrun swiftc -import-objc-header Race.h Stint.swift PitStrategy.swift Strategy.swift Debrief.swift CallScore.swift ScoreTests.swift DerivedData/StrategyRace.o -o DerivedData/ScoreTests
+DerivedData/ScoreTests
 xcrun swiftc -import-objc-header Race.h Debrief.swift RacePass.swift PassTests.swift DerivedData/StrategyRace.o -o DerivedData/PassTests
 DerivedData/PassTests
 xcrun swiftc -import-objc-header Race.h Stint.swift StintTests.swift DerivedData/StrategyRace.o -o DerivedData/StintTests
@@ -29,7 +35,7 @@ xcrun swiftc -import-objc-header Race.h Stint.swift PitStrategy.swift Conversati
 DerivedData/StrategyTests
 xcrun swiftc -import-objc-header Race.h Stint.swift PitStrategy.swift Conversation.swift Strategy.swift Commands.swift CommandTests.swift DerivedData/StrategyRace.o -o DerivedData/CommandTests
 DerivedData/CommandTests
-xcrun swiftc -import-objc-header Race.h Stint.swift PitStrategy.swift Conversation.swift Strategy.swift Commands.swift Debrief.swift RehearsalTests.swift DerivedData/StrategyRace.o -o DerivedData/RehearsalTests
+xcrun swiftc -import-objc-header Race.h Stint.swift PitStrategy.swift Conversation.swift Strategy.swift Commands.swift Debrief.swift CallScore.swift RehearsalTests.swift DerivedData/StrategyRace.o -o DerivedData/RehearsalTests
 DerivedData/RehearsalTests
 xcrun swiftc -D DEBUG -import-objc-header Race.h Stint.swift PitStrategy.swift Conversation.swift Strategy.swift SafetyCar.swift Board.swift RaceCall.swift Debrief.swift Setup.swift PlayerSettings.swift Account.swift TestAccounts.swift CallTests.swift DerivedData/StrategyRace.o -o DerivedData/CallTests
 DerivedData/CallTests

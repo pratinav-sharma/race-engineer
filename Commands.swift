@@ -1,5 +1,5 @@
-#if os(iOS)
 import Foundation
+#if os(iOS)
 import AVFoundation
 import Speech
 #endif
@@ -32,7 +32,10 @@ enum RadioIntent: Equatable {
     case strategy(StrategyTopic, String), goal(RaceGoal)
 
     // Whole phrases keep engine commentary and unrelated conversation out.
-    static func parse(_ input: String, requireEngineer: Bool) -> RadioIntent? {
+    static func parse(_ heard: String, requireEngineer: Bool) -> RadioIntent? {
+        // The microphone also hears the spotter, perhaps in the middle of a question.
+        let input = heard.replacingOccurrences(of:#"\b(car (left|right)|still (left|right)|both sides|clear)\b[.,]?"#,
+                                               with:"",options:[.regularExpression,.caseInsensitive])
         var words = input.lowercased().split { !$0.isLetter }.map(String.init)
         if words.first == "hey" { words.removeFirst() }
         let addressed = words.first == "engineer"
@@ -107,6 +110,10 @@ enum RadioIntent: Equatable {
         case "ideal lap", "what s my ideal lap", "how much time is left", "what s possible": return .coach(.ideal)
         case "balance", "how s the balance", "how s my balance", "do i have understeer", "do i have oversteer",
              "am i understeering", "am i oversteering": return .coach(.balance)
+        case "rain", "weather", "forecast", "weather forecast", "any rain", "is it going to rain", "is rain coming",
+             "when will it rain", "when does the rain start", "when will the rain stop", "when does it dry",
+             "inters", "intermediates", "crossover", "are these the right tires", "are these the right tyres":
+            return .strategy(.rain,phrase)
         case "race plan", "what s the race plan", "one stop or two", "one stop or two stop", "one stop or two stops", "how many stops are left",
              "how many stops do we have left", "how many stops left", "are we on a one stop",
              "are we on a two stop", "how many stops", "how many stops are we doing", "how many more stops", "what s the plan":
@@ -132,6 +139,7 @@ enum RadioIntent: Equatable {
         let tokens = Set(words)
         if phrase.hasPrefix("how many") && tokens.contains("stops") { return .strategy(.racePlan,phrase) }
         if phrase.contains("safety car") { return .strategy(.safetyCar,phrase) }
+        if !tokens.isDisjoint(with:["rain","raining","weather","inters","intermediates","slicks","wets"]) { return .strategy(.rain,phrase) }
         if !tokens.isDisjoint(with:["tires","tyres","rubber","wear"]),
            !tokens.isDisjoint(with:["end","finish","make","last","distance"]) && !tokens.contains("long") {
             return .strategy(.finish,phrase)
@@ -229,7 +237,7 @@ final class Commands {
             req.requiresOnDeviceRecognition = true
             req.shouldReportPartialResults = true
             req.contextualStrings = Question.allCases.map { $0.title } +
-                ["Am I catching him", "Is the car behind closing", "Should I push", "What if there's a safety car", "Should we box", "One stop or two", "What tires is he on", "Protect position", "Where am I losing time", "How was that lap", "How's the balance"]
+                ["Am I catching him", "Is the car behind closing", "Should I push", "What if there's a safety car", "Should we box", "One stop or two", "What tires is he on", "Protect position", "Is it going to rain", "Should we go to inters", "Where am I losing time", "How was that lap", "How's the balance"]
             input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in req.append(buffer) }
             tapped = true
             engine.prepare()

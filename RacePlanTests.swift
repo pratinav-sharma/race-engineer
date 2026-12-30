@@ -231,7 +231,7 @@ import Foundation
             }
             safety.observe(live,lapsLeft:nil,at:time)
             if let call = radio.next(plan.current(live),race:live,clear:true,quiet:false) { heard.append("\(live.lap) "+call.call) }
-            if live.lap == 4 { precondition(windowOK(&live,time) != 0 && live.ideal == 4) }
+            if live.lap == 4 && live.pit == 0 { precondition(windowOK(&live,time) != 0 && live.ideal == 4) }
         }
         precondition(heard.first == "3 One stop. Softs next lap.","\(heard)")
     }

@@ -104,8 +104,21 @@ import Foundation
         r.pos = 6; r.rules26 = 0
         r.formula = 0; r.caution = 1
         precondition(first() == .hold)
+        // In the wet a pass needs more battery and more room behind.
         r.caution = 0; r.rain = 1
-        precondition(first() == .hold)
+        precondition(first() == .attack)
+        r.behind = 2400
+        precondition(first() == .defend)
+        r.behind = 3000; r.energy = 2_400_000
+        precondition(first() == .recharge)
+        r.energy = 3_100_000
+        var soaked = read()
+        soaked.weather = RainCall(.intermediates,.box,"Box this lap for inters.","")
+        precondition(soaked.choices(for:.battle)[0].move == .box && soaked.choices(for:.stop)[0].move == .box)
+        soaked.weather = RainCall(.early,.stayOut,"Stay out for now.","")
+        precondition(soaked.choices(for:.battle)[0].move == .hold)
+        soaked.weather = RainCall(.right,.stayOut,"Stay out. Right tires.","")
+        precondition(soaked.choices(for:.battle)[0].move == .attack && soaked.choices(for:.stop)[0].move == .stayOut)
         r.rain = 0; r.ideal = 4
         precondition(first() == .plan)
         r.ideal = 0
