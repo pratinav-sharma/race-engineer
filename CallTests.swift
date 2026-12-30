@@ -83,6 +83,12 @@ import FoundationNetworking
         precondition(show(&t,board(),forecast:two,at:14).kind == .tires)
         precondition(show(&t,board { $0.lapNumber = 28 },forecast:two,at:15).kind != .tires)
 
+        // A car right behind is never described as no threat, even before the call settles.
+        var fresh = CallTracker(), chased = RaceSituation(session:1,driver:0,lap:10,position:5,total:29,goal:.automatic)
+        chased.behind = 600; chased.charge = 60
+        precondition(show(&fresh,board(),chased,at:1).reason == "A car is close. Updating the call.")
+        precondition(show(&fresh,board(),chased,at:3).kind == .defend)
+
         // A standing tactic settles before it shows, then holds through a brief change.
         var close = RaceSituation(session:1,driver:0,lap:10,position:5,total:29,goal:.automatic)
         close.ahead = 800; close.behind = 2500; close.charge = 80; close.wing = 0; close.wear = 20
