@@ -24,6 +24,9 @@ Car carAt(const Race *r,int slot){return slot>=0&&slot<MAX_CARS?r->field[slot]:(
 TyreSet tyreSetAt(const Race *r,int index){
     return index>=0&&index<TYRE_SETS?r->sets[index]:(TyreSet){0};
 }
+SetPace setPaceAt(const Race *r,int index){
+    return index>=0&&index<TYRE_SETS?r->paces[index]:(SetPace){0};
+}
 int modernF1(const Race *r){return r->formula==0||r->formula==13;} // 13 is F1 26.
 int fresh(const Race *r,int id,double now){
     return id>=0 && id<PACKETS && r->seen[id]>0 && now>=r->seen[id] && now-r->seen[id]<3;
@@ -48,14 +51,41 @@ static int gapMS(const uint8_t *a){
     return a[16]<60 && u16(a+14)<60000 ? (int)u16(a+14)+60000*a[16] : 0;
 }
 static void updatePlan(Race *r){
+    if(r->ownPlan){
+        if(r->gameBlocked&&!r->pit&&r->gameIdeal>r->lap&&r->gameIdeal!=r->gameBlocked)r->gameBlocked=0;
+        return;
+    }
     if(r->blocked&&!r->pit&&r->ideal>r->lap&&r->ideal!=r->blocked)r->blocked=0;
+}
+static void useWindow(Race *r){
+    if(!r->ownPlan){
+        r->ideal=r->gameIdeal; r->latest=r->gameLatest;
+    }
+    // The game only estimates the rejoin for its own lap.
+    r->rejoin=r->ideal==r->gameIdeal?r->gameRejoin:0;
+}
+void setRacePlan(Race *r,int stops,int ideal,int latest,int compound){
+    // Remember a game target already served, so it stays silent if ours is withdrawn.
+    if(stops>=0&&!r->ownPlan)r->gameBlocked=r->blocked;
+    if(stops<0&&r->ownPlan)r->blocked=r->gameBlocked;
+    r->ownWorn=0;
+    r->ownPlan=stops>=0; r->ownStops=stops>0?stops:0; r->ownCompound=stops>0?compound:0;
+    if(r->ownPlan){
+        r->ideal=stops?ideal:0; r->latest=stops?latest:0;
+        r->blocked=0; // Our plan already counts the stops made.
+    }
+    useWindow(r);
 }
 static int session(Race *r,const uint8_t *p,double now){
     int previous=r->caution, suppress=r->paused||r->rain||r->caution;
     r->trackLength=u16(p+33); r->trackId=(int8_t)p[36];
     r->total=p[32]; r->race=p[35]>=15&&p[35]<=17; r->timeTrial=p[35]==18; r->formula=p[37];
     r->paused=p[43]||p[44]; r->rain=p[29]>=3; r->caution=p[153];
-    r->ideal=p[682]; r->latest=p[683]; r->rejoin=p[684];
+    r->gameIdeal=p[682]; r->gameLatest=p[683]; r->gameRejoin=p[684];
+    useWindow(r);
+    // The weekend list names each session type. A race with another still to come is the sprint.
+    r->sprint=0;
+    if(p[35]==15)for(int j=0;j<p[732]&&j<12;j++)if(p[733+j]==16)r->sprint=1;
     updatePlan(r);
     if(previous!=r->caution)r->returning=0;
     if(running(r,now)&&previous!=r->caution){
@@ -140,9 +170,12 @@ static int laps(Race *r,const uint8_t *p,int index,double now){
     setPitLoss(r,r->pitLossMS);
     if(rears!=1)r->behindCar=r->behind=0;
     // Freeze only the pre-stop target. A new target can arrive while still in pit lane.
-    if(!pit&&(r->pit||(prev>0&&a[35]>r->stops)))r->blocked=r->ideal?r->ideal:-1;
+    if(!pit&&(r->pit||(prev>0&&a[35]>r->stops))){
+        if(r->ownPlan)setRacePlan(r,-1,0,0,0);
+        r->blocked=r->ideal?r->ideal:-1;
+    }
     // A flashback to before the stop means it is still to come.
-    if(a[35]<r->stops)r->blocked=0;
+    if(a[35]<r->stops)r->blocked=r->gameBlocked=0;
     updatePlan(r);
     r->stops=a[35];
     if(r->lap<prev){
@@ -282,6 +315,7 @@ int feed(Race *r,const uint8_t *p,int n,double now){
         for(int j=0;j<TYRE_SETS;j++){
             const uint8_t *set=p+30+10*j;
             next.sets[j]=(TyreSet){.compound=set[1],.available=set[3]==1,.fitted=set[9]==1,.life=set[5]};
+            next.paces[j]=(SetPace){.wear=set[2],.usable=set[6],.deltaMS=(int16_t)u16(set+7)};
         }
         break;
     case 13:
@@ -317,12 +351,13 @@ int radioLine(const Race *r,int kind,double now,char *out,int capacity){
     const char *wheels[]={"Rear left","Rear right","Front left","Front right"};
     char plan[100]="",tyre[75]="",battery[64]="",ahead[56]="",behind[56]="";
     if(windowOK(r,now)){
+        const char *tires=!r->ownPlan?"":r->ownCompound==16?" for softs":r->ownCompound==17?" for mediums":r->ownCompound==18?" for hards":"";
         if(r->ideal==r->lap){
             if(r->rejoin>=1&&r->rejoin<=MAX_CARS)
-                snprintf(plan,sizeof plan,"Planned stop this lap. Estimated rejoin P %d.",r->rejoin);
-            else snprintf(plan,sizeof plan,"Planned stop this lap.");
-        }else if(r->ideal==r->lap+1)snprintf(plan,sizeof plan,"Planned stop next lap.");
-        else snprintf(plan,sizeof plan,"Planned stop lap %d.",r->ideal);
+                snprintf(plan,sizeof plan,"Planned stop this lap%s. Estimated rejoin P %d.",tires,r->rejoin);
+            else snprintf(plan,sizeof plan,"Planned stop this lap%s.",tires);
+        }else if(r->ideal==r->lap+1)snprintf(plan,sizeof plan,"Planned stop next lap%s.",tires);
+        else snprintf(plan,sizeof plan,"Planned stop lap %d%s.",r->ideal,tires);
     }
     if(fresh(r,10,now))snprintf(tyre,sizeof tyre,"%s %d percent worn.",wheels[r->wheel],r->wear);
     if(fresh(r,7,now)){
@@ -349,6 +384,7 @@ int radioLine(const Race *r,int kind,double now,char *out,int capacity){
     case REQUEST_PLAN:
         if(*plan)return snprintf(out,cap,"%s",plan);
         if(fresh(r,1,now)&&(r->rain||r->caution||r->red))return snprintf(out,cap,"Conditions changed. Check strategy in game.");
+        if(r->ownPlan&&!r->ideal)return snprintf(out,cap,"No more stops planned.");
         return snprintf(out,cap,"No confirmed pit window.");
     case REQUEST_ERS:
         if(*battery)return snprintf(out,cap,"%s",battery);
@@ -502,6 +538,15 @@ int strategyPacket(int tick,int id,uint8_t *p,int cap){
         putFloat(a+37,2800000-1500*tick);
     }else if(id==10){
         for(int i=0;i<4;i++)putFloat(a+4*i,20.f-2*i+progress*(5.f-i*0.5f));
+    }else if(id==12){
+        // Compressed like the laps: the soft lasts two, so our plan agrees with lap four.
+        const uint8_t usable[4]={12,12,20,2};
+        const int delta[4]={0,-400,900,-1000};
+        for(int j=0;j<4;j++){
+            uint8_t *set=p+30+10*j;
+            set[2]=j?0:20; set[6]=usable[j];
+            set[7]=(uint8_t)(delta[j]&255); set[8]=(uint8_t)((delta[j]>>8)&255);
+        }
     }
     return n;
 }

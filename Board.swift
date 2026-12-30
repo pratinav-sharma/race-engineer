@@ -12,6 +12,8 @@ struct Board {
     // Structured readings for the race screen and the strategy timeline.
     var session: UInt64 = 0
     var season = 0
+    var staysOut = false
+    var ownPlan = false, planTires = "" // Our plan sets the stop, and the tires for it.
     var lapNumber = 0, total = 0, place = 0, stopLap = 0, lastStopLap = 0
     var aheadTrend: GapChange?, behindTrend: GapChange?
     var wear: [Int]? // Front left, front right, rear left, rear right.
@@ -59,10 +61,13 @@ struct Board {
             if r.paused != 0 { flag = "Paused or spectating" }
             if r.red != 0 { flag = "Red flag" }
         }
+        staysOut = r.staysOut
         if windowOK(&r,time) != 0 {
             stopLap = Int(r.ideal)
             lastStopLap = Int(max(r.ideal,r.latest))
-            plan = "Game pit plan   L\(r.ideal)"
+            ownPlan = r.ownPlan != 0
+            planTires = r.planTires
+            plan = "\(ownPlan ? "Our" : "Game") pit plan   L\(r.ideal)"
             if (1...Int32(MAX_CARS)).contains(r.rejoin) { plan += "   ·   Est. P\(r.rejoin)" }
         }
         if telemetry { speed = "\(r.speed)" }

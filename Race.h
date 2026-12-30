@@ -10,6 +10,7 @@ typedef struct {
     float distance; // Metres covered since the start of the session.
 } Car;
 typedef struct { int compound, available, fitted, life; } TyreSet; // life is rated laps left.
+typedef struct { int wear, usable, deltaMS; } SetPace; // usable is the compound's rated laps. deltaMS is against the fitted set.
 enum { TYRE_SETS=20 };
 
 typedef struct { uint32_t lapMS, sectorMS[3]; } LapRecord;
@@ -34,6 +35,12 @@ typedef struct {
     float lapDistance;
     Car field[MAX_CARS];
     TyreSet sets[TYRE_SETS]; // The player's own allocation.
+    SetPace paces[TYRE_SETS]; // Same order as sets.
+    // The game's own pit window. ideal, latest and rejoin hold the window in use.
+    int gameIdeal, gameLatest, gameRejoin, gameBlocked;
+    int sprint; // An earlier race of the weekend, with no compulsory stop.
+    int ownWorn; // Our plan ends with heavily worn tires, so a cheap stop is still welcome.
+    int ownPlan, ownStops, ownCompound; // Our race plan is in use, its stops left, and the tires for the next.
     int format; // UDP format of this session, 2025 or 2026.
     // Time trial coaching. Wheel order is rear left, rear right, front left, front right.
     int timeTrial, sector; // Sector is 0, 1 or 2.
@@ -49,9 +56,12 @@ enum { ACCEPT=1, LAP_CALL, CANCEL_CALL, FULL_SC, VIRTUAL_SC, RETURN_SC,
 enum { REQUEST_GAPS=20, REQUEST_TYRES, REQUEST_PLAN, REQUEST_ERS,
        REQUEST_PACE, REQUEST_DAMAGE, REQUEST_STATUS, REQUEST_OVERTAKE };
 void setPitLoss(Race *r,int lossMS);
+// Replaces the game's pit window with ours. No stops left clears it, and stops -1 hands it back.
+void setRacePlan(Race *r,int stops,int ideal,int latest,int compound);
 int feed(Race *r,const uint8_t *p,int n,double now);
 Car carAt(const Race *r,int slot); // Zero-based slot. Out of range returns an empty car.
 TyreSet tyreSetAt(const Race *r,int index);
+SetPace setPaceAt(const Race *r,int index);
 int modernF1(const Race *r); // Cars whose battery reads against a 4 MJ store.
 int fresh(const Race *r,int id,double now);
 int radioClear(const Race *r,double now);
