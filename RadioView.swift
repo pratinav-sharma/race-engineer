@@ -39,12 +39,18 @@ struct RadioView: View {
             VStack(alignment:.leading,spacing:8) {
                 SectionLabel("Ask your engineer")
                 LazyVGrid(columns:[GridItem(.adaptive(minimum:78),spacing:8)],spacing:8) {
+                    if radio.trial != nil {
+                        ForEach(CoachQuestion.allCases,id:\.self) { q in
+                            Button(q.rawValue) { radio.askCoach(q) }.buttonStyle(QuietButton(fill:true))
+                        }
+                    } else {
                     ForEach(questions,id:\.rawValue) { q in
                         Button(q.title) { radio.answer(q.rawValue,urgent:true) }.buttonStyle(QuietButton(fill:true))
                     }
                     Button("Tire life") { radio.askStrategy(.tires) }.buttonStyle(QuietButton(fill:true))
                     Button("Safety car") { radio.askStrategy(.safetyCar) }.buttonStyle(QuietButton(fill:true))
                     Button("Rival tires") { radio.askStrategy(.rivals) }.buttonStyle(QuietButton(fill:true))
+                    }
                 }.disabled(!b.connected || radio.locked)
                 if !radio.strategyStatus.isEmpty {
                     Text(radio.strategyStatus).font(.text(14)).foregroundColor(Palette.muted)
@@ -79,6 +85,7 @@ struct RadioView: View {
                         Text("“Tire life” or “Can we make it to the end?”")
                         Text("“Pit loss twenty seconds” then “Undercut”")
                         Text("“Protect position” or “Reset strategy”")
+                        Text("In time trial: “Where am I losing time?”, “How was that lap?” or “How’s the balance?”")
                         Text("“What changed?”, “Previous question” or “What did we decide?”")
                         Text("“Quiet”, “Normal radio” or “Stop listening”")
                     }.foregroundColor(Palette.muted).frame(maxWidth:.infinity,alignment:.leading).padding(.top,8)

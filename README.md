@@ -39,6 +39,21 @@ To sell it for real:
 3. Expect an estimated P8 exit with room on both sides. Try “And the other one?” to compare an overcut. Try “Tire life” or “Can we make it to the end?” The demo is scripted and its result does not depend on your choices.
 4. Open **Demo debrief** after the P5 finish. Look for the position gained on lap four and pace changes between clean laps. Exit demo to receive PS5 data. The rehearsal leaves the saved live report intact.
 
+## Time trial coach
+
+Start a time trial and the Race screen becomes a coach. No extra setup is needed. 20 Hz works, and 60 Hz catches shorter lockups.
+
+- **While you drive** it shows the live gap to your best lap and one thing to work on. Just before that corner it says so in a few words, such as “Next corner. Brake 10 meters later.” If the corner comes back quicker, it tells you what you gained.
+- **After each lap** you hear the gap, the corner that cost most and the fix.
+- **Debrief** keeps the latest session's last 12 laps: a track map drawn from your own driving, the time lost in every corner, and your braking point, slowest speed and throttle against your best pass.
+- **Ask** “Where am I losing time?”, “How was that lap?”, “What’s my ideal lap?” or “How’s the balance?”
+
+Every corner is compared with your own best pass through it, not with a model or another driver. The best lap on each track is kept on the iPhone, separately for wet and dry. A corner where you went outside track limits never counts as a best. One corner is worked on for up to three laps before Apex moves on.
+
+**Limits.** Lockups, wheelspin, understeer and oversteer come from the slip of each tire. The limits in `CoachLimits` are starting estimates and have not been checked against real driving. Corners are named by type and sector because the game doesn't send turn numbers. The rival's lap time is shown, but not their driving. Record a time trial to help set the limits. Recordings made before this version don't contain the slip data.
+
+Try it without the game from the connection page: **Run time trial demo, 2 min**. Lap two locks up at the third corner and lap three fixes it.
+
 ## Safety car pit calls
 
 Apex prepares a decision every lap and says it with the alert: “Safety car. Box this lap for hards.” or “Safety car. Stay out.” It re-checks while the caution lasts and speaks again only if the answer changes for three seconds. If racing is about to resume before you have stopped, it takes the box call back. Ask “What if there’s a safety car?” while green, “Should we box?” during one, and “Why?” for the reason.

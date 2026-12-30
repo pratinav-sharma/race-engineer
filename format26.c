@@ -129,6 +129,18 @@ int main(void){
     now+=3.1;
     says(REQUEST_OVERTAKE,"Data unavailable.");
 
+    // Time trial. The three records are a byte longer than in 2025.
+    static uint8_t trial[104], motion[273];
+    trial[29+24]=1; trial[29+3]=0x10; trial[29+4]=0x27; trial[29+7]=7;
+    trial[29+50+24]=0; trial[29+50+3]=9;
+    assert(send(trial,14,sizeof trial)==ACCEPT);
+    assert(r.best.lapMS==10000&&r.best.sectorMS[0]==7&&!r.personal.lapMS&&!r.rival.lapMS);
+    float ratio=-0.5f, slide=0.2f;
+    memcpy(motion+29+64+8,&ratio,4); memcpy(motion+29+80,&slide,4);
+    assert(send(motion,13,sizeof motion)==ACCEPT&&r.slip[2]<-0.4f&&r.slipAngle[0]>0.1f);
+    s.type=18; send(&s,1,sizeof s); assert(r.timeTrial&&!r.race);
+    s.type=15; send(&s,1,sizeof s); assert(!r.timeTrial&&r.race);
+
     // Sizes and player slots never cross over between formats.
     Race before=r;
     assert(send(&l,2,1285)==-1);

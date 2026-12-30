@@ -48,6 +48,13 @@ final class Radio: ObservableObject {
     private var savedBytes = 0
     @Published var demo = false
     @Published private(set) var strategyDemo = false
+    // Time trial coaching. The log is the latest session, on screen or from the last drive.
+    @Published private(set) var trial: TrialBoard?
+    @Published private(set) var trialLog: TrialLog?
+    @Published private(set) var trialIsLatest = UserDefaults.standard.bool(forKey:"debrief.trial")
+    private var coach = LapCoach()
+    private var trialDemo: TrialDemo?
+    private let trialShelf = DispatchQueue(label:"trial.shelf",qos:.utility)
     @Published private(set) var listening = false
     @Published private(set) var authorizing = false
     private var permissionGeneration = 0
@@ -222,7 +229,7 @@ final class Radio: ObservableObject {
     }
     private func canListen(_ time: Double) -> Bool {
         handsFree && !locked && !authorizing && timer != nil && UIApplication.shared.applicationState == .active &&
-        race.race != 0 && race.paused == 0 && fresh(&race,1,time) != 0 && fresh(&race,2,time) != 0
+        (race.race != 0 || race.timeTrial != 0) && race.paused == 0 && fresh(&race,1,time) != 0 && fresh(&race,2,time) != 0
     }
 
     private func updateMic(_ time: Double) {
@@ -281,6 +288,7 @@ final class Radio: ObservableObject {
             case .resume:
                 self.quiet = false
                 self.prompt = "Normal radio"
+            case .coach(let question): self.askCoach(question)
             case .ask(let topic):
                 self.prompt = topic.title
                 self.answer(topic.rawValue,urgent:true)
@@ -458,6 +466,34 @@ final class Radio: ObservableObject {
             routine = true
         }
     }
+    func askCoach(_ question: CoachQuestion) {
+        guard !locked, trial != nil, now >= alerts.holdUntil else { return }
+        prompt = question.rawValue
+        say(coach.answer(question),urgent:true)
+    }
+
+    private func updateCoach(packet: Int, at time: Double) {
+        guard coach.observe(race,packet:packet,at:time) else { return }
+        trialLog = coach.log
+        markLatest(trial:true)
+        guard !demo, let folder = LapCoach.shelf else { return }
+        let log = coach.log
+        trialShelf.async { LapCoach.save(log,to:folder) }
+    }
+    private func markLatest(trial latest: Bool) {
+        if trialIsLatest != latest { trialIsLatest = latest }
+        if !demo { UserDefaults.standard.set(latest,forKey:"debrief.trial") }
+    }
+    private func coachRadio(_ time: Double) {
+        guard coach.active else { if trial != nil { trial = nil }; return }
+        // The map and corners must belong to the track being driven.
+        if trialLog?.key != coach.log.key { trialLog = coach.log }
+        let clear = radioClear(&race,time) != 0 && time >= alerts.holdUntil && !voice.inCall &&
+                    UIApplication.shared.applicationState == .active
+        if let line = coach.next(clear:clear,quiet:quiet) { say(line) }
+        if trial != coach.board { trial = coach.board }
+    }
+
     private func updateReport(packet: Int, event: Int32, at time: Double) {
         if demo {
             demoReport.observe(race,packet:packet,event:event,at:time)
@@ -475,6 +511,7 @@ final class Radio: ObservableObject {
             report = liveReport
         }
         guard count != liveReport.laps.count || finished != liveReport.finished else { return }
+        markLatest(trial:false)
         var snapshot = liveReport
         snapshot.interrupt()
         report = snapshot
@@ -547,7 +584,7 @@ final class Radio: ObservableObject {
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         UIApplication.shared.isIdleTimerDisabled = false
     }
-    func start(simulated: Bool = false, strategy: Bool = false) {
+    func start(simulated: Bool = false, strategy: Bool = false, timeTrial: Bool = false) {
         stop()
         board = Board()
         callTracker = CallTracker()
@@ -570,7 +607,11 @@ final class Radio: ObservableObject {
         alerts = AlertQueue()
         tick = 0
         strategyDemo = simulated && strategy
+        trialDemo = simulated && timeTrial ? TrialDemo() : nil
+        coach = LapCoach(folder:simulated ? nil : LapCoach.shelf)
+        trial = nil
         demo = simulated
+        loadTrial()
         demoReport = Debrief()
         updateLock()
         if !simulated && !liveReport.hasData { liveReport = Debrief.loadLatest() }
@@ -607,6 +648,19 @@ final class Radio: ObservableObject {
             l.start(queue: .main)
         } catch { state = error.localizedDescription }
     }
+    // The last time trial driven, or nothing yet while a demo runs.
+    private func loadTrial() {
+        trialLog = nil
+        trialIsLatest = demo ? trialDemo != nil : UserDefaults.standard.bool(forKey:"debrief.trial")
+        guard !demo else { return }
+        trialShelf.async { [weak self] in
+            let saved = LapCoach.latest(in:LapCoach.shelf)
+            DispatchQueue.main.async {
+                guard let self, !self.demo, self.trialLog == nil else { return }
+                self.trialLog = saved
+            }
+        }
+    }
     func read(_ c: NWConnection) {
         c.receiveMessage { [weak self, weak c] data, _, _, error in
             guard let self, let c, self.peers[ObjectIdentifier(c)] != nil else { return }
@@ -632,6 +686,8 @@ final class Radio: ObservableObject {
         resetStrategy()
         source = nil
         liveReport.interrupt()
+        coach.interrupt()
+        trial = nil
         race = Race()
         conversation = Conversation()
         pitStrategy = PitStrategy()
@@ -705,6 +761,7 @@ final class Radio: ObservableObject {
         guard !locked else { return true }
         let packet = Int(data[data.startIndex+6])
         updateReport(packet:packet,event:event,at:time)
+        updateCoach(packet:packet,at:time)
         stint.observe(race,packet:packet,event:event,at:time)
         pitStrategy.observe(race,packet:packet,event:event,at:time)
         updatePitLoss(packet:packet,at:time)
@@ -726,7 +783,11 @@ final class Radio: ObservableObject {
         return true
     }
     func refresh() {
-        if demo && tick < (strategyDemo ? 580 : 360) {
+        if let trialDemo {
+            // Two frames for each tick of the display.
+            for frame in 2*tick..<2*tick+2 { for packet in trialDemo.packets(frame) { consume(packet) } }
+            tick += 1
+        } else if demo && tick < (strategyDemo ? 580 : 360) {
             var bytes = [UInt8](repeating:0,count:1460)
             for id: Int32 in [1,6,7,10,11,12,2,3] {
                 let n = strategyDemo ? strategyPacket(Int32(tick),id,&bytes,1460)
@@ -761,6 +822,7 @@ final class Radio: ObservableObject {
         deliver(0,at:time)
         updateStrategy(time)
         updateLapCall(time)
+        coachRadio(time)
         updateMic(time)
         board = Board(race,time,trends:gapHistory.changes(at:time))
         updateCall(time)
@@ -770,8 +832,9 @@ final class Radio: ObservableObject {
     private func updateCall(_ time: Double) {
         // An answer to a question must not take a standing box order off the race screen.
         let order = tacticalCalls && !locked ? rivals.standing(race) : nil
-        let next = callTracker.observe(board,situation:situation(at:time),advice:order ?? advice,pit:pitAssessment,
+        var next = callTracker.observe(board,situation:situation(at:time),advice:order ?? advice,pit:pitAssessment,
                                        forecast:tireForecast,tactics:tacticalCalls,demo:demo,at:time)
+        if let trial, race.paused == 0 { next = trial.call }
         if call != next { call = next }
     }
     func toggle() {
@@ -824,7 +887,8 @@ final class Radio: ObservableObject {
                     radio.voice.start()
                     guard radio.timer == nil else { return }
                     let rehearsal = ProcessInfo.processInfo.arguments.contains("--strategy-demo")
-                    radio.start(simulated:rehearsal,strategy:rehearsal)
+                    let trial = ProcessInfo.processInfo.arguments.contains("--trial-demo")
+                    radio.start(simulated:rehearsal || trial,strategy:rehearsal,timeTrial:trial)
                 }
                 .onChange(of: phase) { value in
                     if value == .background { radio.handsFree = false; radio.stop() }

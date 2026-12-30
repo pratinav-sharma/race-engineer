@@ -5,10 +5,10 @@
 
 // EA F1 25 UDP v3 and 2026 Season Pack v1.2. Offsets are packed, little endian.
 // Never cast unaligned bytes. Every field read here has the same offset within a
-// car record in both formats. Only grid size, packet size and two strides differ.
-typedef struct { int cars, telemetry, status, sizes[PACKETS]; } Layout;
-static const Layout season25={22,60,55,{[1]=753,[2]=1285,[3]=45,[6]=1352,[7]=1239,[10]=1041,[11]=1460,[12]=231}};
-static const Layout season26={24,59,59,{[1]=926,[2]=1399,[3]=45,[6]=1448,[7]=1445,[10]=1133,[11]=1460,[12]=231,[16]=269}};
+// car record in both formats. Only grid size, packet size and four strides differ.
+typedef struct { int cars, telemetry, status, motion, trial, sizes[PACKETS]; } Layout;
+static const Layout season25={22,60,55,60,24,{[0]=1349,[1]=753,[2]=1285,[3]=45,[6]=1352,[7]=1239,[10]=1041,[11]=1460,[12]=231,[13]=273,[14]=101}};
+static const Layout season26={24,59,59,54,25,{[0]=1325,[1]=926,[2]=1399,[3]=45,[6]=1448,[7]=1445,[10]=1133,[11]=1460,[12]=231,[13]=273,[14]=104,[16]=269}};
 static const Layout *layout(int format){
     return format==2025?&season25:format==2026?&season26:NULL;
 }
@@ -53,7 +53,7 @@ static void updatePlan(Race *r){
 static int session(Race *r,const uint8_t *p,double now){
     int previous=r->caution, suppress=r->paused||r->rain||r->caution;
     r->trackLength=u16(p+33); r->trackId=(int8_t)p[36];
-    r->total=p[32]; r->race=p[35]>=15&&p[35]<=17; r->formula=p[37];
+    r->total=p[32]; r->race=p[35]>=15&&p[35]<=17; r->timeTrial=p[35]==18; r->formula=p[37];
     r->paused=p[43]||p[44]; r->rain=p[29]>=3; r->caution=p[153];
     r->ideal=p[682]; r->latest=p[683]; r->rejoin=p[684];
     updatePlan(r);
@@ -92,7 +92,7 @@ static int laps(Race *r,const uint8_t *p,int index,double now){
     const uint8_t *a=p+29+57*index;
     int prev=r->lap, penalty=r->penalty, pit=r->pit, active=r->active;
     r->lap=a[33];r->pos=a[32];r->pit=a[34];r->active=a[45]==2;
-    r->lapDistance=real32(a+20);
+    r->lapDistance=real32(a+20); r->currentMS=u32(a+4); r->sector=a[36];
     r->resultStatus=a[45]; r->invalidLap=a[37]!=0;
     r->rivalCar=r->rivalLap=r->rivalLastMS=r->rivalStops=r->rivalInvalid=0;
     memset(r->intervals,0,sizeof r->intervals);
@@ -158,6 +158,15 @@ static int laps(Race *r,const uint8_t *p,int index,double now){
     }
     return ACCEPT;
 }
+// Three records in a row: this session's best, the all-time best and the rival's.
+static LapRecord record(const uint8_t *a,int size){
+    const uint8_t *times=a+size-22; // The team field before the times grew by a byte in 2026.
+    LapRecord best={0};
+    if(!a[size-1]||!u32(times)||u32(times)>3600000)return best;
+    best.lapMS=u32(times);
+    for(int j=0;j<3;j++)best.sectorMS[j]=u32(times+4+4*j);
+    return best;
+}
 static int special(Race *r,const uint8_t *p,double now){
     if(!memcmp(p+29,"FLBK",4)){
         r->seen[11]=0; r->returning=0;
@@ -203,6 +212,11 @@ int feed(Race *r,const uint8_t *p,int n,double now){
     const uint8_t *a=p+29;
     int event=ACCEPT;
     switch(id){
+    case 0:
+        a+=l->motion*i;
+        next.worldX=real32(a); next.worldZ=real32(a+8);
+        if(!isfinite(next.worldX)||!isfinite(next.worldZ))return 0;
+        break;
     case 1:
         event=session(&next,p,now);
         break;
@@ -217,6 +231,10 @@ int feed(Race *r,const uint8_t *p,int n,double now){
         float steer=real32(a+6), brake=real32(a+10);
         if(!isfinite(steer)||!isfinite(brake)||fabsf(steer)>0.18f||brake>0.15f||brake<0)
             next.busyUntil=now+0.55;
+        next.throttle=real32(a+2); next.brake=brake;
+        if(!isfinite(next.throttle))next.throttle=0;
+        if(!isfinite(brake))next.brake=0;
+        next.steer=isfinite(steer)?steer:0;
         next.speed=u16(a); next.drs=a[18]==1;
         for(int j=0;j<4;j++)next.temp[j]=a[34+j];
         break;
@@ -264,6 +282,18 @@ int feed(Race *r,const uint8_t *p,int n,double now){
             const uint8_t *set=p+30+10*j;
             next.sets[j]=(TyreSet){.compound=set[1],.available=set[3]==1,.fitted=set[9]==1,.life=set[5]};
         }
+        break;
+    case 13:
+        // The player's car only.
+        for(int j=0;j<4;j++){
+            next.slip[j]=real32(a+64+4*j); next.slipAngle[j]=real32(a+80+4*j);
+            if(!isfinite(next.slip[j])||!isfinite(next.slipAngle[j]))return 0;
+        }
+        break;
+    case 14:
+        next.best=record(a,l->trial);
+        next.personal=record(a+l->trial,l->trial);
+        next.rival=record(a+2*l->trial,l->trial);
         break;
     case 16:
         a+=10*i;
