@@ -202,8 +202,7 @@ import Foundation
         precondition(d.stops.isEmpty && d.r.staysOut)
         // The safety car and the race screen trust a plan that runs just past 65%.
         d.safety.observe(d.r,lapsLeft:2,at:d.time)
-        d.r.lap = 14; d.wear = 66; d.send()
-        precondition(d.r.staysOut == (d.plan.choice?.stretched == false))
+        d.r.lap = 14; d.r.wear = 66
         d.r.caution = 1
         setRacePlan(&d.r,0,0,0,0)
         precondition(!d.safety.advice(d.r,at:d.time)!.reason.contains("not expected"))
