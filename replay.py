@@ -1,8 +1,8 @@
 """python3 replay.py PHONE_IP [race.bin | --2026 | --wheel]"""
 import time, struct, socket, sys, ipaddress
 # Car records keep their offsets for slot 0, so only the packet sizes change by season.
-SIZES={2025:{1:753,2:1285,3:45,6:1352,7:1239,10:1041,11:1460},
-       2026:{1:926,2:1399,3:45,6:1448,7:1445,10:1133,11:1460,16:269}}
+SIZES={2025:{0:1349,1:753,2:1285,3:45,6:1352,7:1239,10:1041,11:1460},
+       2026:{0:1325,1:926,2:1399,3:45,6:1448,7:1445,10:1133,11:1460,16:269}}
 LENGTHS={n for sizes in SIZES.values() for n in sizes.values()}
 def demo(season=2025,wheel=False):
     for f in range(320):

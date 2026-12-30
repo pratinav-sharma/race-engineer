@@ -85,7 +85,8 @@ struct TalkTurn: Equatable {
 
 extension RadioIntent {
     // The driver pressed a button to say this, so a looser reading is safe.
-    static func direct(_ input: String) -> RadioIntent? {
+    static func direct(_ heard: String) -> RadioIntent? {
+        let input = withoutSpotter(heard)
         // The general rules would hear only "stop" and give the pit call.
         let said = input.lowercased()
         if said.contains("one stop") || said.contains("two stop") { return .strategy(.racePlan,said) }
@@ -103,6 +104,7 @@ extension RadioIntent {
         func has(_ options: String...) -> Bool { options.contains(where:spoken.contains) }
         if has("talking","quiet","silence") { return .quiet }
         if has("fuel") { return .strategy(.fuel,core) }
+        if has("rain","raining","rainy","weather","wet","wets","dry","drying","inters","intermediates","slicks") { return .strategy(.rain,core) }
         if core.contains("safety car") { return .strategy(.safetyCar,core) }
         if has("rejoin","traffic") { return .strategy(.traffic,core) }
         if has("undercut") { return .strategy(.undercut,core) }

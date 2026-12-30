@@ -30,10 +30,10 @@ final class Radio: ObservableObject {
     private var callTracker = CallTracker()
     // Packets are arriving, but none of them can be decoded.
     var wrongFormat: Bool { unread > 0 && last == 0 }
-    @Published var muted = false { didSet { if muted { silence() } } }
+    @Published var muted = false { didSet { if muted { silence(); voice.disarm(); armedUntil = 0; armAfter = 0 } } }
     @Published var recording = false
     @Published var note = ""
-    let voice = EngineerVoice(renderer: naturalRenderer())
+    let voice = EngineerVoice(renderer: naturalRenderer(), quickLines: Spotter.Call.allCases.map(\.rawValue))
     var listener: NWListener?
     var peers = [ObjectIdentifier:NWConnection]()
     var race = Race()
@@ -48,6 +48,7 @@ final class Radio: ObservableObject {
     private var savedBytes = 0
     @Published var demo = false
     @Published private(set) var strategyDemo = false
+    private var rainDemo = false
     @Published private(set) var listening = false
     @Published private(set) var authorizing = false
     private var permissionGeneration = 0
@@ -77,11 +78,17 @@ final class Radio: ObservableObject {
         didSet { conversation = Conversation(); resetStrategy() }
     }
     @Published var tacticalCalls = true
+    @Published var spotterCalls = true { didSet { if !spotterCalls { restSpotter() } } }
+    // Which side has a car right now.
+    @Published private(set) var alongside = Spotter.Side.none
+    private var spotter = Spotter()
+    private var armedUntil = 0.0
+    private var armAfter = 0.0
     @Published var useAI = true {
         didSet { cancelRequest() }
     }
     var settings: PlayerSettings {
-        get { PlayerSettings(goal:raceGoal,quiet:quiet,noisyRoom:noisyRoom,tactics:tacticalCalls,useAI:useAI) }
+        get { PlayerSettings(goal:raceGoal,quiet:quiet,noisyRoom:noisyRoom,tactics:tacticalCalls,useAI:useAI,spotter:spotterCalls) }
         set {
             // Setting the same value again would interrupt the radio.
             if raceGoal != newValue.goal { raceGoal = newValue.goal }
@@ -89,6 +96,7 @@ final class Radio: ObservableObject {
             if noisyRoom != newValue.noisyRoom { noisyRoom = newValue.noisyRoom }
             if tacticalCalls != newValue.tactics { tacticalCalls = newValue.tactics }
             if useAI != newValue.useAI { useAI = newValue.useAI }
+            if spotterCalls != newValue.spotter { spotterCalls = newValue.spotter }
         }
     }
     @Published private(set) var advice: Advice?
@@ -113,11 +121,16 @@ final class Radio: ObservableObject {
     private var session: UInt64 = 0
     private var liveReport = Debrief()
     private var demoReport = Debrief()
+    private var liveScore = CallScore()
+    private var demoScore = CallScore()
     @Published private(set) var report = Debrief.loadLatest()
     private var pitStrategy = PitStrategy()
     private var safety = SafetyCarPlan()
     private var cautionRadio = CautionRadio()
     private var rivals = RivalWatch()
+    private var rain = RainPlan()
+    private var rainRadio = RainRadio()
+    @Published private(set) var rainCall: RainCall?
     private var meter = PitLossMeter()
     private var racePlanner = RacePlan()
     private var planRadio = PlanRadio()
@@ -210,6 +223,37 @@ final class Radio: ObservableObject {
             try voice.speak(message)
         } catch { note = error.localizedDescription }
     }
+    private func restSpotter() {
+        spotter = Spotter()
+        armedUntil = 0
+        armAfter = 0
+        if alongside != .none { alongside = .none }
+        voice.disarm()
+    }
+
+    // Runs on every motion packet, so a call never waits for the screen's own clock.
+    private func watchSides(_ time: Double) {
+        guard spotterCalls else { return }
+        let call = spotter.observe(race,busy:voice.inCall,at:time)
+        if alongside != spotter.side { alongside = spotter.side }
+        guard !muted else { return }
+        if spotter.near {
+            // A phone call or new headphones can stop the sound output, so check again.
+            if time >= armAfter, armedUntil == 0 || !voice.isArmed {
+                armAfter = time + 1
+                do {
+                    let audio = AVAudioSession.sharedInstance()
+                    if !handsFree && !listening { try audio.setCategory(.playback, options: [.mixWithOthers]) }
+                    try audio.setActive(true)
+                    voice.arm()
+                } catch { note = error.localizedDescription }
+            }
+            armedUntil = time + 15
+        }
+        // The microphone stays on, and these words are taken out of what it hears.
+        if let call { voice.cutIn(call.rawValue) }
+    }
+
     // A sample gives way to a call that is being spoken, and any later call cuts it off.
     func playSample(_ id: String) {
         guard !voice.inCall else { return }
@@ -227,6 +271,14 @@ final class Radio: ObservableObject {
         guard !locked else { return }
         var buf = [CChar](repeating: 0, count: 256)
         let time = now
+        // The game's planned stop must not contradict the rain call.
+        if kind == REQUEST_PLAN || (kind == REQUEST_STATUS && windowOK(&race,time) != 0 && race.ideal <= race.lap+1),
+           let snapshot = situation(at:time), let weather = snapshot.weather, weather.overridesStop {
+            conversation.remember(.strategy(.rain),state:snapshot,move:weather.advice.move,at:time)
+            show(weather.advice,for:snapshot,topic:.rain,at:time)
+            say((kind == REQUEST_STATUS ? "Lap \(race.lap), P \(race.pos). " : "") + weather.advice.call,urgent:urgent)
+            return
+        }
         if radioLine(&race,kind,time,&buf,256) > 0 {
             if urgent, Question(rawValue:kind) != nil, let snapshot = situation(at:time) {
                 awaitingLoss = nil
@@ -384,7 +436,7 @@ final class Radio: ObservableObject {
             prompt = ""
         }
         let byButton = turn != nil
-        guard !listening, time >= max(micAfter,byButton ? 0 : commands.retryAt), time >= alerts.holdUntil else { return }
+        guard !listening, !voice.spotting, time >= max(micAfter,byButton ? 0 : commands.retryAt), time >= alerts.holdUntil else { return }
         commands.holding = turn?.held == true
         commands.begin(requireEngineer: !byButton && noisyRoom && time >= addressUntil, direct: byButton) { [weak self] error, intent in
             guard let self else { return }
@@ -466,7 +518,9 @@ final class Radio: ObservableObject {
         snapshot.fuel = fuel.advice(race,at:time)
         snapshot.rivals = RivalWatch.tires(race,at:time)
         snapshot.rivalStop = rivals.standing(race) ?? rivals.recent(at:time)
-        snapshot.safetyCar = safety.advice(race,at:time)
+        snapshot.weather = rain.call(race,plan:safety,lapsLeft:snapshot.forecast?.lapsLeft,at:time)
+        snapshot.rainAnswer = rain.answer(race,current:snapshot.weather)
+        snapshot.safetyCar = rain.underCaution(race,plan:safety,lapsLeft:snapshot.forecast?.lapsLeft,at:time) ?? safety.advice(race,at:time)
         snapshot.racePlan = racePlanner.current(race).map { $0.advice(at:Int(race.lap)) }
         snapshot.frontTrend = trends.ahead
         snapshot.rearTrend = trends.behind
@@ -518,6 +572,7 @@ final class Radio: ObservableObject {
         advice = result
         lastAdvice = (situation,now,topic)
         adviceSource = usedAI ? "On-device AI" : "Local rules"
+        score(result,about:topic.rawValue)
         say(result.call)
     }
 
@@ -528,22 +583,32 @@ final class Radio: ObservableObject {
         if adviceSource != "Local rules" { adviceSource = "Local rules" }
     }
 
+    // The box order in force. Rain decides first, and can overrule a rival's stop.
+    private func standingOrder(_ weather: RainCall?) -> (call: Advice, topic: StrategyTopic)? {
+        guard tacticalCalls, !locked else { return nil }
+        if let weather, weather.advice.move == .box { return (weather.advice,.rain) }
+        guard weather?.overridesStop != true else { return nil }
+        return rivals.standing(race).map { ($0,.rivalStop) }
+    }
+
     private func updateStrategy(_ time: Double) {
         guard let current = situation(at:time) else {
             if pitAssessment != nil { pitAssessment = nil }
             if tireForecast != nil { tireForecast = nil }
             if safetyCarPlan != nil { safetyCarPlan = nil }
+            if rainCall != nil { rainCall = nil }
             if request != nil || advice != nil { resetStrategy() }
             return
         }
         safety.observe(race,lapsLeft:current.forecast?.lapsLeft,at:time)
         let prepared = current.caution || current.inPit ? nil : current.safetyCar
         if safetyCarPlan != prepared { safetyCarPlan = prepared }
+        if rainCall != current.weather { rainCall = current.weather }
         if pitAssessment != current.pitAdvice { pitAssessment = current.pitAdvice }
         if let reply = awaitingLoss, !reply.accepts(current,at:time) { awaitingLoss = nil }
         if tireForecast != current.forecast { tireForecast = current.forecast }
         if let (old,stamp,topic) = lastAdvice,
-            ([.stop,.safetyCar,.undercut,.overcut,.traffic].contains(topic) && current.choices(for:topic).first?.call != advice?.call) ||
+            ([.stop,.rain,.safetyCar,.undercut,.overcut,.traffic].contains(topic) && current.choices(for:topic).first?.call != advice?.call) ||
             ((topic == .tires || topic == .finish) && old.forecast != current.forecast) || time-stamp >= 15 || !old.compatible(with:current) ||
             (topic == .trendAhead && old.frontTrend != current.frontTrend) ||
             (topic == .trendBehind && old.rearTrend != current.rearTrend) ||
@@ -553,8 +618,9 @@ final class Radio: ObservableObject {
             adviceSource = ""
         }
         // Keep the box order up, even as the lap and the cars around us change.
-        if tacticalCalls, let order = rivals.standing(race), lastAdvice == nil || lastAdvice?.2 == .rivalStop {
-            show(order,for:current,topic:.rivalStop,at:time)
+        let standing = current.caution ? nil : standingOrder(current.weather)
+        if let standing, lastAdvice == nil || lastAdvice?.2 == standing.topic {
+            show(standing.call,for:current,topic:standing.topic,at:time)
         }
         let clear = radioClear(&race,time) != 0 && time >= alerts.holdUntil &&
                     !voice.inCall && pendingLap == nil && turn == nil && UIApplication.shared.applicationState == .active
@@ -583,13 +649,30 @@ final class Radio: ObservableObject {
             return
         }
         if tacticalCalls, current.caution, !current.inPit, let call = current.safetyCar {
-            if cautionRadio.changed(call.move,stops:race.stops,at:time,clear:clear) {
+            if cautionRadio.changed(call.move,wet:current.weather?.wetTires == true,stops:race.stops,at:time,clear:clear) {
                 report(call,for:current,topic:.safetyCar,usedAI:false)
             } else if advice != call, lastAdvice == nil || lastAdvice?.2 == .safetyCar {
                 show(call,for:current,topic:.safetyCar,at:time)
             }
         }
-        if tacticalCalls, let call = rivals.next(race,plan:safety,at:time,clear:clear,order:orderClear,quiet:quiet) {
+        if tacticalCalls, !current.caution, !current.inPit,
+           let line = rainRadio.next(current.weather,race:race,at:time,clear:clear,order:orderClear,quiet:quiet) {
+            watch.acknowledged(at:time)
+            if let call = current.weather {
+                if call.advice.move == .box {
+                    voice.stop()
+                    pendingLap = nil
+                }
+                conversation.remember(.strategy(.rain),state:current,move:call.advice.move,at:time)
+                show(call.advice,for:current,topic:.rain,at:time)
+            }
+            // An order the weather overtook ends as "Stay out", so the debrief drops it.
+            score(line.hasPrefix("Stay out. The rain has stopped") ? Advice(.stayOut,"Stay out.","") : current.weather?.advice ?? Advice(.monitor,"",""),
+                  about:StrategyTopic.rain.rawValue)
+            say(line)
+            return
+        }
+        if tacticalCalls, current.weather?.overridesStop != true, let call = rivals.next(race,plan:safety,at:time,clear:clear,order:orderClear,quiet:quiet) {
             watch.acknowledged(at:time)
             if call.move == .box {
                 voice.stop()
@@ -600,13 +683,13 @@ final class Radio: ObservableObject {
             report(call,for:answered,topic:.rivalStop,usedAI:false)
             return
         }
-        if tacticalCalls, let call = planRadio.next(racePlanner.current(race),race:race,clear:clear && time >= strategyAfter && !current.caution &&
-                                                    rivals.standing(race) == nil,quiet:quiet) {
+        if tacticalCalls, current.weather?.overridesStop != true, let call = planRadio.next(racePlanner.current(race),race:race,clear:clear && time >= strategyAfter && !current.caution &&
+                                                    standing == nil,quiet:quiet) {
             watch.acknowledged(at:time)
             report(call,for:current,topic:.racePlan,usedAI:false)
             return
         }
-        let fuelClear = clear && time >= strategyAfter && rivals.standing(race) == nil
+        let fuelClear = clear && time >= strategyAfter && standing == nil
         if tacticalCalls, let call = fuel.next(race,at:time,clear:fuelClear,quiet:quiet) {
             watch.acknowledged(at:time)
             var answered = current
@@ -615,7 +698,7 @@ final class Radio: ObservableObject {
             return
         }
         let canCall = clear && time >= strategyAfter && !quiet && tacticalCalls && !demo &&
-                      rivals.standing(race) == nil
+                      standing == nil
         if let call = watch.observe(current,at:time,clear:canCall) {
             report(call,for:current,topic:.battle,usedAI:false)
         }
@@ -632,34 +715,56 @@ final class Radio: ObservableObject {
         self.pendingLap = nil
         let kind = lapRadioKind(&race,time,quiet ? 1 : 0)
         // The game's own plan must not contradict a box order.
-        if tacticalCalls, !locked, let order = rivals.standing(race) {
+        let weather = situation(at:time)?.weather
+        if let order = standingOrder(weather)?.call ?? (kind > 0 && tacticalCalls && weather?.overridesStop == true &&
+                                                        windowOK(&race,time) != 0 && race.ideal <= race.lap+1 ? weather?.advice : nil) {
             say("Lap \(race.lap), P \(race.pos). " + order.call)
+            if let weather, order == weather.advice {
+                if order.move == .box { rainRadio.announced(weather.key,race,at:time) }
+                score(order,about:StrategyTopic.rain.rawValue)
+            }
         } else if kind > 0 {
             answer(kind,urgent:false)
             routine = true
+            if windowOK(&race,time) != 0, race.ideal == race.lap {
+                let tires = race.ownPlan != 0 && (16...18).contains(race.ownCompound) ? " for "+SafetyCarPlan.name(race.ownCompound) : ""
+                score(Advice(.box,"Planned stop this lap"+tires+".",""),about:"plan")
+            }
         }
+    }
+    // Remember a call that was just spoken, so the debrief can judge it.
+    private func score(_ call: Advice, about topic: String) {
+        if demo { demoScore.called(call,about:topic,race:race,pitEntry:safety.pitEntry,at:now) }
+        else { liveScore.called(call,about:topic,race:race,pitEntry:safety.pitEntry,at:now) }
     }
     private func updateReport(packet: Int, event: Int32, at time: Double) {
         if demo {
             demoReport.observe(race,packet:packet,event:event,at:time)
-            if packet == 2 && report.laps.count != demoReport.laps.count { report = demoReport }
+            demoScore.observe(race,packet:packet,at:time)
+            demoReport.calls = demoScore.calls
+            if packet == 2 && (report.laps.count != demoReport.laps.count || report.calls != demoReport.calls) { report = demoReport }
             return
         }
         let prior = liveReport.session
         let driver = liveReport.player
         let count = liveReport.laps.count
         let finished = liveReport.finished
+        let calls = liveReport.calls
         liveReport.observe(race,packet:packet,event:event,at:time)
         guard packet == 2 else { return }
+        liveScore.observe(race,packet:packet,at:time,saved:liveReport.session == race.uid ? liveReport.calls : nil)
+        if liveScore.session == liveReport.session { liveReport.calls = liveScore.calls }
         if pass == .needed { changeRaces { $0.count(liveReport,in:race.uid,of:Int(race.total)) } }
         if prior != liveReport.session || driver != liveReport.player {
             report = liveReport
         }
-        guard count != liveReport.laps.count || finished != liveReport.finished else { return }
+        guard count != liveReport.laps.count || finished != liveReport.finished || calls != liveReport.calls else { return }
+        let moved = count != liveReport.laps.count || finished != liveReport.finished
         var snapshot = liveReport
         snapshot.interrupt()
         report = snapshot
-        if snapshot.hasData || (prior == snapshot.session && driver == snapshot.player) {
+        // A call on the opening lap must not clear the last race's debrief.
+        if snapshot.hasData || (moved && prior == snapshot.session && driver == snapshot.player) {
             snapshot.saveLatest()
         }
     }
@@ -726,10 +831,11 @@ final class Radio: ObservableObject {
         source = nil
         wheel = WheelButtons()
         silence()
+        restSpotter()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         UIApplication.shared.isIdleTimerDisabled = false
     }
-    func start(simulated: Bool = false, strategy: Bool = false) {
+    func start(simulated: Bool = false, strategy: Bool = false, rain wet: Bool = false) {
         stop()
         board = Board()
         callTracker = CallTracker()
@@ -743,6 +849,9 @@ final class Radio: ObservableObject {
         safetyCarPlan = nil
         cautionRadio = CautionRadio()
         rivals = RivalWatch()
+        rain = RainPlan()
+        rainRadio = RainRadio()
+        rainCall = nil
         meter = PitLossMeter()
         // Coming back to the same race keeps the wear measured so far.
         if simulated || demo { racePlanner = RacePlan(); planRadio = PlanRadio() }
@@ -757,8 +866,10 @@ final class Radio: ObservableObject {
         heldAlerts = []
         tick = 0
         strategyDemo = simulated && strategy
+        rainDemo = simulated && wet
         demo = simulated
         demoReport = Debrief()
+        demoScore = CallScore()
         updateLock()
         if !simulated && !liveReport.hasData { liveReport = Debrief.loadLatest() }
         report = simulated ? demoReport : liveReport
@@ -827,6 +938,7 @@ final class Radio: ObservableObject {
         pitLoss = 0
         racePlan = nil
         safetyCarPlan = nil
+        rainCall = nil
         stint = Stint()
         tireForecast = nil
         gapHistory = GapHistory()
@@ -850,7 +962,9 @@ final class Radio: ObservableObject {
         // One transmission for the hazard and the decision. Seconds matter here.
         if code == FULL_SC || code == VIRTUAL_SC, tacticalCalls,
            let snapshot = situation(at:time), let call = snapshot.safetyCar, !snapshot.inPit {
-            cautionRadio.announced(call.move,stops:race.stops)
+            cautionRadio.announced(call.move,wet:snapshot.weather?.wetTires == true,stops:race.stops)
+            if let weather = snapshot.weather, weather.advice.move == .box { rainRadio.announced(weather.key,race,at:time) }
+            score(call,about:StrategyTopic.safetyCar.rawValue)
             say((code == FULL_SC ? "Safety car. " : "Virtual safety car. ") + call.call,urgent:true)
             conversation.remember(.strategy(.safetyCar),state:snapshot,move:call.move,at:time)
             show(call,for:snapshot,topic:.safetyCar,at:time)
@@ -858,8 +972,9 @@ final class Radio: ObservableObject {
         }
         if code == FULL_SC || code == VIRTUAL_SC { cautionRadio = CautionRadio() }
         if code == RETURN_SC || code == END_VSC, !locked, race.pit == 0,
-           safety.advice(race,at:time)?.move != .box, cautionRadio.withdraw(stops:race.stops) {
+           situation(at:time)?.safetyCar?.move != .box, cautionRadio.withdraw(stops:race.stops) {
             say((code == RETURN_SC ? "Safety car coming in." : "Virtual safety car ending.") + " Stay out.",urgent:true)
+            score(Advice(.stayOut,"Stay out.",""),about:StrategyTopic.safetyCar.rawValue)
             return
         }
         answer(code,urgent:true)
@@ -900,17 +1015,19 @@ final class Radio: ObservableObject {
             withUnsafeBytes(of: &size) { capture.append(contentsOf: $0) }
             capture.append(data)
             if capture.count >= 65536 { flushCapture() }
-            if savedBytes >= 256000000 { save() }
+            if savedBytes >= 400000000 { save() }
         }
         if !demo && session != race.uid { session = race.uid; updateLock() }
         guard !locked else { return true }
         let packet = Int(data[data.startIndex+6])
+        if packet == 0 && event == ACCEPT { watchSides(time); return true }
         updateReport(packet:packet,event:event,at:time)
         fuel.observe(race,packet:packet,event:event,at:time)
         stint.observe(race,packet:packet,event:event,at:time)
         pitStrategy.observe(race,packet:packet,event:event,at:time)
         updatePitLoss(packet:packet,at:time)
         rivals.observe(race,packet:packet,event:event,at:time)
+        rain.observe(race,packet:packet,at:time)
         if let entry = rivals.pitEntry { safety.pitEntry = entry }
         racePlanner.observe(race,packet:packet,needsChange:safety.needsChange(race),from:safety.boxLap(race),at:time)
         racePlanner.apply(to:&race)
@@ -940,10 +1057,11 @@ final class Radio: ObservableObject {
         return true
     }
     func refresh() {
-        if demo && tick < (strategyDemo ? 580 : 360) {
+        if demo && tick < (rainDemo ? 1020 : strategyDemo ? 580 : 360) {
             var bytes = [UInt8](repeating:0,count:1460)
-            for id: Int32 in [1,6,7,10,11,12,2,3] {
-                let n = strategyDemo ? strategyPacket(Int32(tick),id,&bytes,1460)
+            for id: Int32 in [1,6,7,10,11,12,2,0,3] {
+                let n = rainDemo ? rainPacket(Int32(tick),id,&bytes,1460)
+                      : strategyDemo ? strategyPacket(Int32(tick),id,&bytes,1460)
                                      : demoPacket(Int32(tick),id,&bytes,1460)
                 if n > 0 { consume(Data(bytes.prefix(Int(n)))) }
             }
@@ -954,6 +1072,9 @@ final class Radio: ObservableObject {
             ip = address()
             lastIPCheck = time
         }
+        spotter.expire(at:time)
+        if alongside != spotter.side { alongside = spotter.side }
+        if armedUntil > 0, time >= armedUntil { armedUntil = 0; voice.disarm() }
         diagnostics = "\(count) accepted  ·  \(invalid) incompatible"
         // A message about a question that is over must not linger.
         if request == nil, !strategyStatus.isEmpty, time-statusSince >= 6 { strategyStatus = "" }
@@ -984,8 +1105,9 @@ final class Radio: ObservableObject {
     // What the race screen shows. Speech keeps its own timing and cooldowns.
     private func updateCall(_ time: Double) {
         // An answer to a question must not take a standing box order off the race screen.
-        let order = tacticalCalls && !locked ? rivals.standing(race) : nil
-        let next = callTracker.observe(board,situation:situation(at:time),advice:order ?? advice,pit:pitAssessment,
+        let current = situation(at:time)
+        let order = standingOrder(current?.weather)?.call
+        let next = callTracker.observe(board,situation:current,advice:order ?? advice,pit:pitAssessment,
                                        forecast:tireForecast,tactics:tacticalCalls,demo:demo,at:time)
         if call != next { call = next }
     }
@@ -1001,7 +1123,7 @@ final class Radio: ObservableObject {
             capture = Data()
             began = now
             recording = true
-            note = "Recording locally • 256 MB limit"
+            note = "Recording locally • 400 MB limit"
         } catch { note = error.localizedDescription }
     }
     private func flushCapture() {
@@ -1039,7 +1161,8 @@ final class Radio: ObservableObject {
                     radio.voice.start()
                     guard radio.timer == nil else { return }
                     let rehearsal = ProcessInfo.processInfo.arguments.contains("--strategy-demo")
-                    radio.start(simulated:rehearsal,strategy:rehearsal)
+                    let wet = ProcessInfo.processInfo.arguments.contains("--rain-demo")
+                    radio.start(simulated:rehearsal || wet,strategy:rehearsal,rain:wet)
                 }
                 .onChange(of: phase) { value in
                     if value == .background { radio.handsFree = false; radio.stop() }

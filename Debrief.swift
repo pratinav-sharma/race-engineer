@@ -46,6 +46,19 @@ struct Debrief: Codable, Equatable {
         }
     }
 
+    // One thing the engineer said, and what came of it. CallScore fills these in.
+    struct Call: Codable, Equatable, Identifiable {
+        enum State: String, Codable { case open, scored, void }
+        let id: Int, lap: Int
+        let about, move, text: String
+        var followed: Bool? // Nil until decided, or when telemetry can't show it.
+        var won = [Int](), lost = [Int]() // Car slots passed and lost to.
+        var state = State.open
+        var why: String? // Reason for no score.
+        var at: Double?, done: Double? // Laps into the race when it was made and scored.
+    }
+    var calls: [Call]? // Missing from debriefs saved before calls were scored.
+
     private(set) var session: UInt64?
     private(set) var player: Int32?
     private(set) var laps: [Lap] = []
@@ -82,6 +95,11 @@ struct Debrief: Codable, Equatable {
             lines.append(String(format:"Largest clean lap change on L%d · %+.3fs",swing.0,Double(swing.1)/1000))
         }
         return lines
+    }
+
+    // Most pit lanes run past the timing line, so one stop can touch two laps.
+    static func stops(in laps: [Lap]) -> [Lap] {
+        laps.filter { lap in lap.pit && !laps.contains { $0.number == lap.number-1 && $0.pit } }
     }
 
     func best(for lap: Lap) -> Lap? {

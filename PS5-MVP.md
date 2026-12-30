@@ -31,7 +31,7 @@ Packed little-endian bytes, zero-based offsets. Require at least 29 bytes, forma
 
 | Packet | Bytes | Fields read |
 |---|---:|---|
-| 1 · Session | 753 | Absolute weather 29, laps 32, type 35, pause 43, spectator 44, safety 153, ideal/latest/rejoin 682–684 |
+| 1 · Session | 753 | Absolute weather 29, forecast count 155 and 8-byte samples from 156, laps 32, type 35, pause 43, spectator 44, safety 153, ideal/latest/rejoin 682–684 |
 | 2 · Lap | 1285 | Stride 57. Ahead gap milliseconds +14 and minutes +16, position +32, lap +33, pit +34, stops +35, result +45 |
 | 6 · Car telemetry | 1352 | Stride 60. Speed in km/h at +0 |
 | 10 · Damage | 1041 | Stride 46. Four float percentages at +0/4/8/12, rear left, rear right, front left, front right |

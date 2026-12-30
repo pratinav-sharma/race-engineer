@@ -80,6 +80,7 @@ import Foundation
             ("Is anyone catching me",.strategy(.trendBehind,"anyone catching")),
             ("am I behind on fuel",.strategy(.fuel,"am i behind on fuel")),("stop talking",.quiet),
             ("are we doing one stop or two",.strategy(.racePlan,"are we doing one stop or two")),
+            ("tell me when it gets wet",.strategy(.rain,"when it gets wet")),("car left battery",.ask(.battery)),
             ("um fuel okay",.strategy(.fuel,"fuel")),
             ("quiet",.quiet),("why",.strategy(.explain,"why")),("stop listening",.micOff)
         ]

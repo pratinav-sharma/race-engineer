@@ -5,10 +5,10 @@
 
 // EA F1 25 UDP v3 and 2026 Season Pack v1.2. Offsets are packed, little endian.
 // Never cast unaligned bytes. Every field read here has the same offset within a
-// car record in both formats. Only grid size, packet size and two strides differ.
-typedef struct { int cars, telemetry, status, sizes[PACKETS]; } Layout;
-static const Layout season25={22,60,55,{[1]=753,[2]=1285,[3]=45,[6]=1352,[7]=1239,[10]=1041,[11]=1460,[12]=231}};
-static const Layout season26={24,59,59,{[1]=926,[2]=1399,[3]=45,[6]=1448,[7]=1445,[10]=1133,[11]=1460,[12]=231,[16]=269}};
+// car record in both formats. Only grid size, packet size and three strides differ.
+typedef struct { int cars, motion, telemetry, status, sizes[PACKETS]; } Layout;
+static const Layout season25={22,60,60,55,{[0]=1349,[1]=753,[2]=1285,[3]=45,[6]=1352,[7]=1239,[10]=1041,[11]=1460,[12]=231}};
+static const Layout season26={24,54,59,59,{[0]=1325,[1]=926,[2]=1399,[3]=45,[6]=1448,[7]=1445,[10]=1133,[11]=1460,[12]=231,[16]=269}};
 static const Layout *layout(int format){
     return format==2025?&season25:format==2026?&season26:NULL;
 }
@@ -24,6 +24,10 @@ Car carAt(const Race *r,int slot){return slot>=0&&slot<MAX_CARS?r->field[slot]:(
 TyreSet tyreSetAt(const Race *r,int index){
     return index>=0&&index<TYRE_SETS?r->sets[index]:(TyreSet){0};
 }
+Forecast forecastAt(const Race *r,int index){
+    return index>=0&&index<r->forecasts&&index<FORECASTS?r->forecast[index]:(Forecast){0};
+}
+Near nearAt(const Race *r,int slot){return slot>=0&&slot<MAX_CARS?r->near[slot]:(Near){0};}
 SetPace setPaceAt(const Race *r,int index){
     return index>=0&&index<TYRE_SETS?r->paces[index]:(SetPace){0};
 }
@@ -80,12 +84,19 @@ static int session(Race *r,const uint8_t *p,double now){
     int previous=r->caution, suppress=r->paused||r->rain||r->caution;
     r->trackLength=u16(p+33); r->trackId=(int8_t)p[36];
     r->total=p[32]; r->race=p[35]>=15&&p[35]<=17; r->formula=p[37];
-    r->paused=p[43]||p[44]; r->rain=p[29]>=3; r->caution=p[153];
+    r->paused=p[43]||p[44]; r->rain=p[29]>=LIGHT_RAIN; r->caution=p[153];
     r->gameIdeal=p[682]; r->gameLatest=p[683]; r->gameRejoin=p[684];
     useWindow(r);
     // The weekend list names each session type. A race with another still to come is the sprint.
     r->sprint=0;
     if(p[35]==15)for(int j=0;j<p[732]&&j<12;j++)if(p[733+j]==16)r->sprint=1;
+    r->weather=p[29]; r->forecasts=0;
+    // Samples cover the whole weekend. Keep the ones for the session being driven.
+    for(int j=0;j<p[155]&&j<64&&r->forecasts<FORECASTS;j++){
+        const uint8_t *sample=p+156+8*j;
+        if(sample[0]!=p[35]||sample[2]>STORM||sample[7]>100)continue;
+        r->forecast[r->forecasts++]=(Forecast){sample[1],sample[2],sample[7]};
+    }
     updatePlan(r);
     if(previous!=r->caution)r->returning=0;
     if(running(r,now)&&previous!=r->caution){
@@ -191,6 +202,38 @@ static int laps(Race *r,const uint8_t *p,int index,double now){
     }
     return ACCEPT;
 }
+typedef struct { float at[3], speed[3], ahead[3], right[3]; } Pose;
+static float dot(const float *a,const float *b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
+static int pose(const uint8_t *p,Pose *out){
+    for(int j=0;j<3;j++){
+        out->at[j]=real32(p+4*j); out->speed[j]=real32(p+12+4*j);
+        out->ahead[j]=(int16_t)u16(p+24+2*j)/32767.f; out->right[j]=(int16_t)u16(p+30+2*j)/32767.f;
+        if(!isfinite(out->at[j])||!isfinite(out->speed[j]))return 0;
+    }
+    return fabsf(dot(out->ahead,out->ahead)-1)<0.1f&&fabsf(dot(out->right,out->right)-1)<0.1f;
+}
+// The game gives each car its own forward and right direction. Real 2026 recordings
+// agree with the steering on which way is right.
+static void motion(Race *r,const uint8_t *cars){
+    const Layout *l=layout(r->format);
+    Pose me, car;
+    memset(r->near,0,sizeof r->near);
+    r->rolling=0;
+    if(!pose(cars+l->motion*r->player,&me))return;
+    float forward=dot(me.speed,me.ahead);
+    // Sideways in a slide, left and right no longer mean what the driver sees.
+    if(forward<=0||forward*forward<0.7f*dot(me.speed,me.speed))return;
+    r->rolling=forward;
+    for(int j=0;j<l->cars;j++){
+        if(j==r->player||!pose(cars+l->motion*j,&car))continue;
+        float apart[3], drift[3];
+        for(int k=0;k<3;k++){apart[k]=car.at[k]-me.at[k]; drift[k]=car.speed[k]-me.speed[k];}
+        // A bridge, or the other half of a hairpin.
+        if(fabsf(apart[1])>3||dot(car.ahead,me.ahead)<0.5f)continue;
+        r->near[j]=(Near){.along=dot(apart,me.ahead),.across=dot(apart,me.right),
+                          .closing=dot(drift,me.ahead),.usable=1};
+    }
+}
 static int special(Race *r,const uint8_t *p,double now){
     if(!memcmp(p+29,"FLBK",4)){
         r->seen[11]=0; r->returning=0;
@@ -243,6 +286,9 @@ int feed(Race *r,const uint8_t *p,int n,double now){
     const uint8_t *a=p+29;
     int event=ACCEPT;
     switch(id){
+    case 0:
+        motion(&next,a);
+        break;
     case 1:
         event=session(&next,p,now);
         break;
@@ -403,6 +449,20 @@ int radioLine(const Race *r,int kind,double now,char *out,int capacity){
 // 36 seconds at 10 ticks per second. Use the exact same parser as a live race.
 static void put32(uint8_t *p,unsigned x){for(int j=0;j<4;j++)p[j]=(uint8_t)(x>>(j*8));}
 static void putFloat(uint8_t *p,float x){uint32_t u;memcpy(&u,&x,4);put32(p,u);}
+// One car on a straight. The driver is at zero, and right is towards negative x.
+static void putCar(uint8_t *cars,int slot,float along,float across){
+    uint8_t *a=cars+60*slot;
+    putFloat(a,-across); putFloat(a+8,1000+along); putFloat(a+20,70);
+    a[28]=0xff; a[29]=0x7f; a[30]=1; a[31]=0x80; // Forward +z, right -x.
+}
+// How far back the car behind is while it tries a move into turn one.
+static float lunge(int t){
+    return t<200||t>=245?-60:t<215?-14+0.8f*(t-200):t<228?-2:-2-0.8f*(t-228);
+}
+static unsigned lungeGap(int t){
+    float back=-lunge(t);
+    return back>=60?(unsigned)(1230+t):back<4?60:(unsigned)(back/70*1000);
+}
 int demoPacket(int t,int id,uint8_t *p,int cap){
     if(!p||t<0||t>=360||id<0||id>=PACKETS||!season25.sizes[id]||cap<season25.sizes[id])return 0;
     if(id==3&&t!=130)return 0;
@@ -411,6 +471,7 @@ int demoPacket(int t,int id,uint8_t *p,int cap){
     put32(p+23,(unsigned)t);
     uint8_t *a=p+29;
     switch(id){
+    case 0:putCar(a,0,0,0);putCar(a,1,lunge(t),2.6f);break;
     case 1:p[32]=15;p[33]=0x88;p[34]=0x13;p[35]=15;p[153]=t>=90&&t<160;p[682]=5;p[683]=6;p[684]=12;break;
     case 2:
         a[32]=6;a[33]=(uint8_t)(3+t/180);a[45]=2;
@@ -419,7 +480,7 @@ int demoPacket(int t,int id,uint8_t *p,int cap){
         put32(a+14,t<90?900-5*t:2500-4*t);
         a[57+33]=a[2*57+33]=a[33];
         a[2*57+32]=5;a[2*57+45]=2;
-        a[57+32]=7;a[57+45]=2;put32(a+57+14,1230+t);
+        a[57+32]=7;a[57+45]=2;put32(a+57+14,lungeGap(t));
         if(t>=300)a[38]=5;
         break;
     case 3:memcpy(a,"SCAR",4);a[4]=a[5]=1;break;
@@ -484,45 +545,134 @@ int strategyPacket(int tick,int id,uint8_t *p,int cap){
     p[7]=83;
     put32(p+23,(unsigned)tick);
     int lap=tick<180?1+tick/60:tick<430?4:tick<490?5:6;
-    int pos=lap>=5?5:6;
+    // Our stop, late on lap four. The tires change halfway through it.
+    int stopped=tick>=425;
     uint8_t *a=p+29;
     float progress=tick<180?tick/60.f:tick<430?3+(tick-180)/250.f:4+(tick-430)/60.f;
-    if(id==1){
+    // The pass for P5, down the right of the car leaving the pits.
+    if(id==0){
+        memset(a,0,60*22);
+        putCar(a,0,0,0);
+        if(tick>=475&&tick<530)putCar(a,2,0.5f*(478-tick),-2.6f);
+    }else if(id==1){
         p[32]=6;p[682]=4;p[683]=5;p[684]=8;
     }else if(id==2){
-        a[32]=(uint8_t)pos;a[33]=(uint8_t)lap;
-        put32(a,lap==1?0:lap==3?90400:lap==4?90600:90100);
-        put32(a+14,1200);
-        uint8_t *front=a+57*2;
-        put32(front,90000);
-        front[32]=(uint8_t)(pos-1);front[33]=(uint8_t)lap;
-        const int slots[]={1,3,4};
-        const unsigned gaps[]={4500,10500,9000};
-        for(int i=0;i<3;i++){
-            uint8_t *rear=a+57*slots[i];
-            rear[32]=(uint8_t)(pos+1+i);rear[33]=(uint8_t)lap;rear[45]=2;
-            put32(rear+14,gaps[i]);
+        // Each car's gap to the one in front. The two cars around us stop on lap five, so
+        // we lead them at the flag. Slot 0 is ours, and the others at the back stop first.
+        static const struct{int until,first,slot[5];unsigned gap[5];} order[]={
+            {100,5,{2,0,1,3,4},{0,1200,2000,10500,9000}},
+            {395,5,{2,0,1,3,4},{0,1200,4500,10500,9000}},
+            {425,5,{2,0,1,3,4},{0,1200,4500,32500,9000}},
+            {465,5,{2,1,0,3,4},{0,5700,17500,15000,9000}},
+            {478,5,{2,0,1,3,4},{0,1400,5300,8000,9000}},
+            {580,5,{0,2,1,3,4},{6000,600,6100,8000,9000}},
+        };
+        static const struct{int slot,in,out;} lane[]={{1,80,100},{3,385,405},{4,385,405},{0,410,440},{1,450,475},{2,455,475}};
+        int k=0;
+        while(tick>=order[k].until)k++;
+        for(int i=0;i<5;i++){
+            uint8_t *car=a+57*order[k].slot[i];
+            car[32]=(uint8_t)(order[k].first+i);car[33]=(uint8_t)lap;car[35]=0;car[45]=2;
+            put32(car+14,order[k].gap[i]);
         }
-        // The car behind stops on lap two, close enough to threaten an undercut.
-        if(tick<100)put32(front-57+14,2000);
-        if(tick>=80&&tick<100)front[34-57]=1;
-        if(tick>=90)front[35-57]=1;
+        for(unsigned i=0;i<sizeof lane/sizeof *lane;i++){
+            uint8_t *car=a+57*lane[i].slot;
+            if(tick>=lane[i].in&&tick<lane[i].out)car[34]=1;
+            if(tick>=(lane[i].in+lane[i].out)/2)car[35]++;
+        }
+        put32(a+57*2,90000);
+        const unsigned last[]={0,0,90100,90400,90600,99200,102700};
+        put32(a,last[lap]);
         if(tick>=550)a[45]=3;
     }else if(id==7){
         // Enough to finish with about 0.7 laps to spare.
         putFloat(a+5,10.72f-1.6f*progress);
-        a[27]=(uint8_t)(lap-1);
+        a[26]=stopped?16:17;
+        a[27]=(uint8_t)(stopped?(lap>4?lap-5:0):lap-1);
         putFloat(a+37,2800000-1500*tick);
     }else if(id==10){
-        for(int i=0;i<4;i++)putFloat(a+4*i,20.f-2*i+progress*(5.f-i*0.5f));
+        for(int i=0;i<4;i++)putFloat(a+4*i,stopped?(tick-425)*(0.1f-i*0.01f):20.f-2*i+progress*(5.f-i*0.5f));
     }else if(id==12){
         // Compressed like the laps: the soft lasts two, so our plan agrees with lap four.
         const uint8_t usable[4]={12,12,20,2};
         const int delta[4]={0,-400,900,-1000};
         for(int j=0;j<4;j++){
             uint8_t *set=p+30+10*j;
-            set[2]=j?0:20; set[6]=usable[j];
+            set[2]=j?0:20; set[6]=usable[j]; set[9]=j==(stopped?3:0);
             set[7]=(uint8_t)(delta[j]&255); set[8]=(uint8_t)((delta[j]>>8)&255);
+        }
+    }
+    return n;
+}
+
+// A compressed wet race. Rain is forecast, arrives, and dries out again.
+// Six seconds a lap for seventeen laps, on slicks, then intermediates, then slicks.
+int rainPacket(int tick,int id,uint8_t *p,int cap){
+    enum { LAP=60, LAPS=17 };
+    if(tick<0||tick>=LAP*LAPS||id==0||id==3||id==11)return 0; // No car comes alongside.
+    int n=demoPacket(0,id,p,cap);
+    if(!n)return 0;
+    p[7]=84;
+    put32(p+23,(unsigned)tick);
+    const int lap=1+tick/LAP, into=tick%LAP;
+    // Our stops follow the calls: intermediates at the end of lap 6, slicks at the end of lap 11.
+    const int stops=(tick>=6*LAP)+(tick>=11*LAP), wet=stops==1;
+    const int raining=lap>=4&&lap<10;
+    // Lap times in milliseconds for the lap just completed.
+    const int slick[]={0,90000,90000,90000,92500,101500,0,0,0,0,0,97000,94000,92000,91000,90500,90500};
+    const int inter[]={0,0,0,0,0,99500,99000,99500,99000,98500,97000,96500,96000,96000,96000,96000,96000};
+    uint8_t *a=p+29;
+    if(id==1){
+        p[29]=raining?LIGHT_RAIN:lap<3?0:2; p[32]=LAPS; p[682]=lap<8?4:0; p[683]=lap<8?6:0; p[684]=8;
+        p[155]=4;
+        const int minutes[]={0,5,10,15};
+        for(int i=0;i<4;i++){
+            uint8_t *sample=p+156+8*i;
+            // Rain between laps 4 and 10, at about 90 seconds a lap.
+            const int then=lap*90+minutes[i]*60, falls=then>=4*90&&then<10*90;
+            sample[0]=15; sample[1]=(uint8_t)minutes[i]; sample[2]=falls?LIGHT_RAIN:2; sample[7]=falls?80:10;
+        }
+    }else if(id==2){
+        a[32]=6; a[33]=(uint8_t)lap; a[35]=(uint8_t)stops;
+        a[34]=(tick>=6*LAP-6&&tick<6*LAP+6)||(tick>=11*LAP-6&&tick<11*LAP+6);
+        put32(a,(unsigned)(wet&&lap>7?inter[lap-1]:slick[lap-1]));
+        if(lap==7||lap==12)put32(a,118000);
+        putFloat(a+20,5000.f*into/LAP); putFloat(a+24,5000.f*(tick/(float)LAP));
+        put32(a+14,2600);
+        // The second and third cars behind stop early each time.
+        const int slots[]={1,3,4,5}, places[]={7,8,9,10}, gaps[]={3200,8000,9000,7000};
+        for(int i=0;i<4;i++){
+            uint8_t *car=a+57*slots[i];
+            const int early=i>0&&i<3, change=early?4:6, back=early?10:11;
+            const int on=lap>change&&lap<=back;
+            car[32]=(uint8_t)places[i]; car[33]=(uint8_t)lap; car[45]=2;
+            car[35]=(uint8_t)((lap>change)+(lap>back));
+            car[34]=(lap==change&&into>=LAP-6)||(lap==back&&into>=LAP-6);
+            put32(car,(unsigned)(lap==change+1||lap==back+1?118000:on?inter[lap-1]:slick[lap-1]));
+            put32(car+14,(unsigned)gaps[i]);
+            putFloat(car+24,5000.f*(tick/(float)LAP)-120.f*(i+1));
+        }
+        uint8_t *front=a+57*2;
+        front[33]=(uint8_t)lap;
+        put32(front,a[0]|(unsigned)a[1]<<8|(unsigned)a[2]<<16);
+        if(tick>=LAP*LAPS-10)a[45]=3;
+    }else if(id==7){
+        for(int i=0;i<6;i++){
+            uint8_t *car=a+55*i;
+            const int early=i==3||i==4;
+            const int on=i==0?wet:lap>(early?4:6)&&lap<=(early?10:11);
+            car[26]=on?7:17;
+            car[27]=(uint8_t)(i==0?(stops==0?lap:stops==1?lap-6:lap-11):lap);
+        }
+        putFloat(a+37,2900000-600*tick);
+    }else if(id==10){
+        const float worn=stops==0?12+tick*0.05f:stops==1?4+(tick-6*LAP)*0.05f:2+(tick-11*LAP)*0.05f;
+        for(int i=0;i<4;i++)putFloat(a+4*i,worn-0.5f*i);
+    }else if(id==12){
+        const uint8_t sets[6][2]={{17,14},{17,14},{18,20},{16,8},{7,15},{8,15}};
+        for(int j=0;j<6;j++){
+            uint8_t *set=p+30+10*j;
+            set[1]=sets[j][0]; set[3]=1; set[5]=sets[j][1]; set[9]=stops==0?j==0:stops==1?j==4:j==3;
         }
     }
     return n;

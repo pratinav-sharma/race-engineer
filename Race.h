@@ -12,6 +12,15 @@ typedef struct {
 typedef struct { int compound, available, fitted, life; } TyreSet; // life is rated laps left.
 typedef struct { int wear, usable, deltaMS; } SetPace; // usable is the compound's rated laps. deltaMS is against the fitted set.
 enum { TYRE_SETS=20 };
+// Forecast for this session: minutes from now, the game's 0 to 5 weather code, percent chance of rain.
+typedef struct { int minutes, weather, chance; } Forecast;
+enum { FORECASTS=12, LIGHT_RAIN=3, HEAVY_RAIN, STORM };
+// Where another car is, seen from the driver's seat. Metres, and metres a second.
+typedef struct {
+    float along, across; // Centre to centre. Positive is ahead, and to the right.
+    float closing; // How fast `along` changes.
+    int usable; // A car pointing the same way on the same piece of track.
+} Near;
 
 typedef struct {
     uint64_t uid, retired;
@@ -33,6 +42,10 @@ typedef struct {
     float lapDistance;
     Car field[MAX_CARS];
     TyreSet sets[TYRE_SETS]; // The player's own allocation.
+    int weather, forecasts; // rain above is weather at LIGHT_RAIN or worse.
+    Forecast forecast[FORECASTS];
+    Near near[MAX_CARS]; // From the motion packet, which arrives many times a second.
+    float rolling; // The player's own speed forwards, zero in a spin.
     SetPace paces[TYRE_SETS]; // Same order as sets.
     // The game's own pit window. ideal, latest and rejoin hold the window in use.
     int gameIdeal, gameLatest, gameRejoin, gameBlocked;
@@ -54,11 +67,14 @@ void setRacePlan(Race *r,int stops,int ideal,int latest,int compound);
 int feed(Race *r,const uint8_t *p,int n,double now);
 Car carAt(const Race *r,int slot); // Zero-based slot. Out of range returns an empty car.
 TyreSet tyreSetAt(const Race *r,int index);
+Forecast forecastAt(const Race *r,int index);
+Near nearAt(const Race *r,int slot); // Same slots as carAt.
 SetPace setPaceAt(const Race *r,int index);
 int modernF1(const Race *r); // Cars whose battery reads against a 4 MJ store.
 // Buttons held right now. Read apart from the race, so a press can never disturb it.
 typedef struct { uint64_t uid; uint32_t frame, held; } ButtonState;
 int buttonState(const uint8_t *p,int n,ButtonState *out);
+int rainPacket(int tick,int kind,uint8_t *out,int cap);
 int fresh(const Race *r,int id,double now);
 int radioClear(const Race *r,double now);
 int lapRadioKind(const Race *r,double now,int quiet);

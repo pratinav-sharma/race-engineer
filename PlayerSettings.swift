@@ -8,11 +8,23 @@ struct PlayerSettings: Codable, Equatable {
     var noisyRoom = false
     var tactics = true
     var useAI = true
+    var spotter = true
 
     // The newest change wins when two phones disagree.
     struct Saved: Codable, Equatable {
         var settings = PlayerSettings()
         var changed = 0.0
+    }
+}
+
+extension PlayerSettings {
+    // Choices saved before the spotter existed must still load.
+    init(from decoder: Decoder) throws {
+        let saved = try decoder.container(keyedBy:CodingKeys.self)
+        self.init(goal:try saved.decode(RaceGoal.self,forKey:.goal),quiet:try saved.decode(Bool.self,forKey:.quiet),
+                  noisyRoom:try saved.decode(Bool.self,forKey:.noisyRoom),tactics:try saved.decode(Bool.self,forKey:.tactics),
+                  useAI:try saved.decode(Bool.self,forKey:.useAI),
+                  spotter:try saved.decodeIfPresent(Bool.self,forKey:.spotter) ?? true)
     }
 }
 
