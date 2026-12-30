@@ -474,8 +474,8 @@ final class Radio: ObservableObject {
     }
     // Remember a call that was just spoken, so the debrief can judge it.
     private func score(_ call: Advice, about topic: String) {
-        if demo { demoScore.called(call,about:topic,race:race,at:now) }
-        else { liveScore.called(call,about:topic,race:race,at:now) }
+        if demo { demoScore.called(call,about:topic,race:race,pitEntry:safety.pitEntry,at:now) }
+        else { liveScore.called(call,about:topic,race:race,pitEntry:safety.pitEntry,at:now) }
     }
     private func updateReport(packet: Int, event: Int32, at time: Double) {
         if demo {

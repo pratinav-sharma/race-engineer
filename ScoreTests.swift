@@ -220,7 +220,32 @@ struct Track {
         precondition(Debrief.Call(id:0,lap:8,about:"stop",move:"box",text:"Box.").outcome(live:false) == "No result, because the race data stopped.")
     }
 
+    static func secondReview() {
+        // We pass the car ahead as it slows for the lane, then rejoin behind it.
+        var t = Track()
+        t.lane = [2]; t.order = [1,0,2,3,4]; t.send(); t.say(.box)
+        t.stops[2] = 1; t.lane = []; t.order = [1,0,3,4,2]; t.send()
+        t.stop(0,to:[1,3,4,2,0]); t.go(6); t.go(7,200); t.stop(3,to:[1,4,2,0,3]); t.stop(4,to:[1,2,0,3,4]); t.flag()
+        expect(t.call,true,[],[])
+        // A new attack on the next car is its own call.
+        t = Track(); t.say(.attack); t.order = [1,0,2,3,4]; t.send(); t.say(.attack); t.say(.attack)
+        precondition(t.score.calls.count == 2)
+        // First seen in the lane, a rival can't be compared.
+        t = Track(); t.score = CallScore(); t.lane = [3]; t.stops = [1,1,1,1,1]; t.send(); t.say(.stayOut)
+        t.lane = []; t.stops[3] = 2; t.order = [1,2,0,4,3]; t.send(); t.go(7); t.order = [1,2,3,0,4]; t.flag()
+        expect(t.call,true,[],[])
+        // Past the pit entry on the same lap, the box call was ignored.
+        t = Track(); t.r.caution = 1; t.send(); t.say(.box); t.go(5,4950); t.say(.stayOut)
+        precondition(t.score.calls.count == 2 && t.score.calls[0].followed == false)
+        // A flashback to between the two brings the first one back.
+        t = Track(); t.go(5,1000); t.say(.box); t.go(5,3000); t.say(.stayOut)
+        precondition(t.score.calls.count == 1 && t.call.move == "stayOut")
+        t.go(5,2000); precondition(t.score.calls.count == 1 && t.call.move == "box")
+        t.stop(0,to:[1,2,3,4,0]); precondition(t.call.followed == true)
+    }
+
     static func main() throws {
+        secondReview()
         review()
         undercut(); ignored(); safetyCar(); outOfStep(); flagRules(); flashback(); battles()
         try saving()
