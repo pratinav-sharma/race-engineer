@@ -86,6 +86,9 @@ struct TalkTurn: Equatable {
 extension RadioIntent {
     // The driver pressed a button to say this, so a looser reading is safe.
     static func direct(_ input: String) -> RadioIntent? {
+        // The general rules would hear only "stop" and give the pit call.
+        let said = input.lowercased()
+        if said.contains("one stop") || said.contains("two stop") { return .strategy(.racePlan,said) }
         if let exact = parse(input,requireEngineer:false) { return exact }
         var words = input.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
         let fillers: Set<String> = ["um","uh","er","ok","okay","so","hey","engineer","mate","please","and","give","tell","me",
@@ -96,8 +99,8 @@ extension RadioIntent {
         let all = Set(input.lowercased().split { !$0.isLetter }.map(String.init))
         let core = words.joined(separator:" ")
         if let exact = parse(core,requireEngineer:false) { return exact }
-        let said = Set(words)
-        func has(_ options: String...) -> Bool { options.contains(where:said.contains) }
+        let spoken = Set(words)
+        func has(_ options: String...) -> Bool { options.contains(where:spoken.contains) }
         if has("talking","quiet","silence") { return .quiet }
         if has("fuel") { return .strategy(.fuel,core) }
         if core.contains("safety car") { return .strategy(.safetyCar,core) }
@@ -114,6 +117,7 @@ extension RadioIntent {
             if has("life","last","long","left") { return .strategy(.tires,core) }
             return .ask(.tyres)
         }
+        if !rival, has("stops") { return .strategy(.racePlan,core) }
         if has("pit","pits","pitted","pitting","box","boxed","boxing","stop","stopped","stopping") {
             return .strategy(rival ? .rivalStop : .stop,core)
         }

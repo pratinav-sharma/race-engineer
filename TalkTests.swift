@@ -79,6 +79,7 @@ import Foundation
             ("what lap are we on",.ask(.status)),("best lap so far",.ask(.pace)),
             ("Is anyone catching me",.strategy(.trendBehind,"anyone catching")),
             ("am I behind on fuel",.strategy(.fuel,"am i behind on fuel")),("stop talking",.quiet),
+            ("are we doing one stop or two",.strategy(.racePlan,"are we doing one stop or two")),
             ("um fuel okay",.strategy(.fuel,"fuel")),
             ("quiet",.quiet),("why",.strategy(.explain,"why")),("stop listening",.micOff)
         ]
