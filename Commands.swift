@@ -93,6 +93,10 @@ enum RadioIntent: Equatable {
             return .strategy(.rivals,phrase)
         case "safety car plan", "what if there s a safety car", "what if there is a safety car",
              "what if we get a safety car": return .strategy(.safetyCar,phrase)
+        case "rain", "weather", "forecast", "weather forecast", "any rain", "is it going to rain", "is rain coming",
+             "when will it rain", "when does the rain start", "when will the rain stop", "when does it dry",
+             "inters", "intermediates", "crossover", "are these the right tires", "are these the right tyres":
+            return .strategy(.rain,phrase)
         case "undercut", "under cut", "can we undercut", "can we undercut him", "what about the undercut":
             return .strategy(.undercut,phrase)
         case "overcut", "over cut", "can we overcut", "can we overcut him", "what about the overcut":
@@ -113,6 +117,7 @@ enum RadioIntent: Equatable {
               words.contains(where: { ["i","we","my","our","the"].contains($0) }) else { return nil }
         let tokens = Set(words)
         if phrase.contains("safety car") { return .strategy(.safetyCar,phrase) }
+        if !tokens.isDisjoint(with:["rain","raining","weather","inters","intermediates","slicks","wets"]) { return .strategy(.rain,phrase) }
         if !tokens.isDisjoint(with:["tires","tyres","rubber","wear"]),
            !tokens.isDisjoint(with:["end","finish","make","last","distance"]) && !tokens.contains("long") {
             return .strategy(.finish,phrase)
@@ -209,7 +214,7 @@ final class Commands {
             req.requiresOnDeviceRecognition = true
             req.shouldReportPartialResults = true
             req.contextualStrings = Question.allCases.map { $0.title } +
-                ["Am I catching him", "Is the car behind closing", "Should I push", "What if there's a safety car", "Should we box", "What tires is he on", "Protect position"]
+                ["Am I catching him", "Is the car behind closing", "Should I push", "What if there's a safety car", "Should we box", "What tires is he on", "Protect position", "Is it going to rain", "Should we go to inters"]
             input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in req.append(buffer) }
             tapped = true
             engine.prepare()

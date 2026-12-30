@@ -128,7 +128,9 @@ struct RaceView: View {
 
     // The decision is ready before a safety car appears.
     @ViewBuilder private func prepared(short: Bool) -> some View {
-        if let plan = radio.safetyCarPlan {
+        if let rain = radio.rainCall, rain.advice.move != .box, RaceCall(rain.advice).headline != radio.call.headline {
+            RainRow(call:rain,short:short)
+        } else if let plan = radio.safetyCarPlan {
             HStack(alignment:.top,spacing:8) {
                 Image(systemName:"flag").font(.system(size:14,weight:.bold)).foregroundColor(Palette.yellow)
                     .accessibilityHidden(true)
@@ -156,7 +158,7 @@ struct RaceView: View {
     private var tireLife: String {
         if let forecast = radio.tireForecast { return forecast.summary }
         guard b.connected else { return "Waiting for the game" }
-        return b.rain ? "Tire life paused in the wet" : b.caution != 0 || b.red ? "Tire life paused" : "Tire life needs more green laps"
+        return b.rain ? "Wear forecast paused in the wet" : b.caution != 0 || b.red ? "Tire life paused" : "Tire life needs more green laps"
     }
 
     private func tires(wheels: Bool) -> some View {

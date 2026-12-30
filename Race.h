@@ -11,6 +11,9 @@ typedef struct {
 } Car;
 typedef struct { int compound, available, fitted, life; } TyreSet; // life is rated laps left.
 enum { TYRE_SETS=20 };
+// Forecast for this session: minutes from now, the game's 0 to 5 weather code, percent chance of rain.
+typedef struct { int minutes, weather, chance; } Forecast;
+enum { FORECASTS=12, LIGHT_RAIN=3, HEAVY_RAIN, STORM };
 
 typedef struct {
     uint64_t uid, retired;
@@ -31,6 +34,8 @@ typedef struct {
     float lapDistance;
     Car field[MAX_CARS];
     TyreSet sets[TYRE_SETS]; // The player's own allocation.
+    int weather, forecasts; // rain above is weather at LIGHT_RAIN or worse.
+    Forecast forecast[FORECASTS];
     int format; // UDP format of this session, 2025 or 2026.
     // Car Telemetry 2, format 2026 only. Valid while packet 16 is fresh.
     int rules26, aeroStraight, aeroAllowed, overtakeActive, overtakeAllowed, overtakeIn;
@@ -44,7 +49,9 @@ void setPitLoss(Race *r,int lossMS);
 int feed(Race *r,const uint8_t *p,int n,double now);
 Car carAt(const Race *r,int slot); // Zero-based slot. Out of range returns an empty car.
 TyreSet tyreSetAt(const Race *r,int index);
+Forecast forecastAt(const Race *r,int index);
 int modernF1(const Race *r); // Cars whose battery reads against a 4 MJ store.
+int rainPacket(int tick,int kind,uint8_t *out,int cap);
 int fresh(const Race *r,int id,double now);
 int radioClear(const Race *r,double now);
 int lapRadioKind(const Race *r,double now,int quiet);

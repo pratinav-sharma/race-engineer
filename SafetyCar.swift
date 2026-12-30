@@ -86,10 +86,11 @@ struct SafetyCarPlan {
         let fitted, compound: Int32 // The lap this set went on, and what it is.
     }
     private var green: Green?
-    private var used = [Int32:Set<Int32>]() // Dry compounds run, by the stops made before them.
+    private var used = [Int32:Set<Int32>]() // Compounds run, by the stops made before them.
     var pitEntry: Float? // Metres into the lap, once a car has been seen turning in.
 
-    private static func dry(_ compound: Int32) -> Bool { (16...18).contains(compound) }
+    static func dry(_ compound: Int32) -> Bool { (16...18).contains(compound) }
+    static func wet(_ compound: Int32) -> Bool { compound == 7 || compound == 8 }
     static func name(_ compound: Int32) -> String {
         compound == 16 ? "softs" : compound == 17 ? "mediums" : "hards"
     }
@@ -112,7 +113,7 @@ struct SafetyCarPlan {
         }
         used = used.filter { $0.key <= r.stops }
         // In the lane the stop count and the compound can disagree.
-        if r.pit == 0, fresh(&r,7,time) != 0, Self.dry(r.compound) { used[r.stops,default:[]].insert(r.compound) }
+        if r.pit == 0, fresh(&r,7,time) != 0, Self.dry(r.compound) || Self.wet(r.compound) { used[r.stops,default:[]].insert(r.compound) }
         guard r.caution == 0, r.pit == 0, r.rain == 0, r.red == 0 else { return }
         // Early in a lap the wear forecast can drop out. Keep the last one for this set.
         let kept = green?.stops == r.stops ? green?.lastLap : nil
@@ -126,7 +127,8 @@ struct SafetyCarPlan {
     private func compounds(_ r: Race) -> Set<Int32> {
         var all = used.values.reduce(into:Set<Int32>()) { $0.formUnion($1) }
         if Self.dry(r.compound) { all.insert(r.compound) }
-        return all
+        // Running intermediates or wets lifts the two-compound rule for the whole race.
+        return all.contains(where:Self.wet) || Self.wet(r.compound) ? [] : all
     }
 
     // The planned stop, including one whose lap has gone by without it. The game

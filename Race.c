@@ -24,6 +24,9 @@ Car carAt(const Race *r,int slot){return slot>=0&&slot<MAX_CARS?r->field[slot]:(
 TyreSet tyreSetAt(const Race *r,int index){
     return index>=0&&index<TYRE_SETS?r->sets[index]:(TyreSet){0};
 }
+Forecast forecastAt(const Race *r,int index){
+    return index>=0&&index<r->forecasts&&index<FORECASTS?r->forecast[index]:(Forecast){0};
+}
 int modernF1(const Race *r){return r->formula==0||r->formula==13;} // 13 is F1 26.
 int fresh(const Race *r,int id,double now){
     return id>=0 && id<PACKETS && r->seen[id]>0 && now>=r->seen[id] && now-r->seen[id]<3;
@@ -54,8 +57,15 @@ static int session(Race *r,const uint8_t *p,double now){
     int previous=r->caution, suppress=r->paused||r->rain||r->caution;
     r->trackLength=u16(p+33); r->trackId=(int8_t)p[36];
     r->total=p[32]; r->race=p[35]>=15&&p[35]<=17; r->formula=p[37];
-    r->paused=p[43]||p[44]; r->rain=p[29]>=3; r->caution=p[153];
+    r->paused=p[43]||p[44]; r->rain=p[29]>=LIGHT_RAIN; r->caution=p[153];
     r->ideal=p[682]; r->latest=p[683]; r->rejoin=p[684];
+    r->weather=p[29]; r->forecasts=0;
+    // Samples cover the whole weekend. Keep the ones for the session being driven.
+    for(int j=0;j<p[155]&&j<64&&r->forecasts<FORECASTS;j++){
+        const uint8_t *sample=p+156+8*j;
+        if(sample[0]!=p[35]||sample[2]>STORM||sample[7]>100)continue;
+        r->forecast[r->forecasts++]=(Forecast){sample[1],sample[2],sample[7]};
+    }
     updatePlan(r);
     if(previous!=r->caution)r->returning=0;
     if(running(r,now)&&previous!=r->caution){
@@ -469,6 +479,79 @@ int strategyPacket(int tick,int id,uint8_t *p,int cap){
     }else if(id==10){
         float progress=tick<180?tick/60.f:tick<430?3+(tick-180)/250.f:4+(tick-430)/60.f;
         for(int i=0;i<4;i++)putFloat(a+4*i,20.f-2*i+progress*(5.f-i*0.5f));
+    }
+    return n;
+}
+
+// A compressed wet race. Rain is forecast, arrives, and dries out again.
+// Six seconds a lap for seventeen laps, on slicks, then intermediates, then slicks.
+int rainPacket(int tick,int id,uint8_t *p,int cap){
+    enum { LAP=60, LAPS=17 };
+    if(tick<0||tick>=LAP*LAPS||id==3||id==11)return 0;
+    int n=demoPacket(0,id,p,cap);
+    if(!n)return 0;
+    p[7]=84;
+    put32(p+23,(unsigned)tick);
+    const int lap=1+tick/LAP, into=tick%LAP;
+    // Our stops follow the calls: intermediates at the end of lap 6, slicks at the end of lap 11.
+    const int stops=(tick>=6*LAP)+(tick>=11*LAP), wet=stops==1;
+    const int raining=lap>=4&&lap<10;
+    // Lap times in milliseconds for the lap just completed.
+    const int slick[]={0,90000,90000,90000,92500,101500,0,0,0,0,0,97000,94000,92000,91000,90500,90500};
+    const int inter[]={0,0,0,0,0,99500,99000,99500,99000,98500,97000,96500,96000,96000,96000,96000,96000};
+    uint8_t *a=p+29;
+    if(id==1){
+        p[29]=raining?LIGHT_RAIN:lap<3?0:2; p[32]=LAPS; p[682]=lap<8?4:0; p[683]=lap<8?6:0; p[684]=8;
+        p[155]=4;
+        const int minutes[]={0,5,10,15};
+        for(int i=0;i<4;i++){
+            uint8_t *sample=p+156+8*i;
+            // Rain between laps 4 and 10, at about 90 seconds a lap.
+            const int then=lap*90+minutes[i]*60, falls=then>=4*90&&then<10*90;
+            sample[0]=15; sample[1]=(uint8_t)minutes[i]; sample[2]=falls?LIGHT_RAIN:2; sample[7]=falls?80:10;
+        }
+    }else if(id==2){
+        a[32]=6; a[33]=(uint8_t)lap; a[35]=(uint8_t)stops;
+        a[34]=(tick>=6*LAP-6&&tick<6*LAP+6)||(tick>=11*LAP-6&&tick<11*LAP+6);
+        put32(a,(unsigned)(wet&&lap>7?inter[lap-1]:slick[lap-1]));
+        if(lap==7||lap==12)put32(a,118000);
+        putFloat(a+20,5000.f*into/LAP); putFloat(a+24,5000.f*(tick/(float)LAP));
+        put32(a+14,2600);
+        // The second and third cars behind stop early each time.
+        const int slots[]={1,3,4,5}, places[]={7,8,9,10}, gaps[]={3200,8000,9000,7000};
+        for(int i=0;i<4;i++){
+            uint8_t *car=a+57*slots[i];
+            const int early=i>0&&i<3, change=early?4:6, back=early?10:11;
+            const int on=lap>change&&lap<=back;
+            car[32]=(uint8_t)places[i]; car[33]=(uint8_t)lap; car[45]=2;
+            car[35]=(uint8_t)((lap>change)+(lap>back));
+            car[34]=(lap==change&&into>=LAP-6)||(lap==back&&into>=LAP-6);
+            put32(car,(unsigned)(lap==change+1||lap==back+1?118000:on?inter[lap-1]:slick[lap-1]));
+            put32(car+14,(unsigned)gaps[i]);
+            putFloat(car+24,5000.f*(tick/(float)LAP)-120.f*(i+1));
+        }
+        uint8_t *front=a+57*2;
+        front[33]=(uint8_t)lap;
+        put32(front,a[0]|(unsigned)a[1]<<8|(unsigned)a[2]<<16);
+        if(tick>=LAP*LAPS-10)a[45]=3;
+    }else if(id==7){
+        for(int i=0;i<6;i++){
+            uint8_t *car=a+55*i;
+            const int early=i==3||i==4;
+            const int on=i==0?wet:lap>(early?4:6)&&lap<=(early?10:11);
+            car[26]=on?7:17;
+            car[27]=(uint8_t)(i==0?(stops==0?lap:stops==1?lap-6:lap-11):lap);
+        }
+        putFloat(a+37,2900000-600*tick);
+    }else if(id==10){
+        const float worn=stops==0?12+tick*0.05f:stops==1?4+(tick-6*LAP)*0.05f:2+(tick-11*LAP)*0.05f;
+        for(int i=0;i<4;i++)putFloat(a+4*i,worn-0.5f*i);
+    }else if(id==12){
+        const uint8_t sets[6][2]={{17,14},{17,14},{18,20},{16,8},{7,15},{8,15}};
+        for(int j=0;j<6;j++){
+            uint8_t *set=p+30+10*j;
+            set[1]=sets[j][0]; set[3]=1; set[5]=sets[j][1]; set[9]=stops==0?j==0:stops==1?j==4:j==3;
+        }
     }
     return n;
 }

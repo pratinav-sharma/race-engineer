@@ -15,9 +15,10 @@ struct StrategyView: View {
                 }
             } else {
                 stopPanel
+                if !b.forecast.isEmpty { WeatherPanel(board:b,call:radio.rainCall) { radio.askStrategy(.rain) } }
                 if let pit = radio.pitAssessment {
                     rejoinPanel(pit)
-                    comparisonPanel(pit)
+                    if radio.rainCall?.overridesStop != true { comparisonPanel(pit) }
                 }
                 if let plan = radio.safetyCarPlan {
                     Panel {
@@ -77,6 +78,7 @@ struct StrategyView: View {
     }
 
     private var stopTitle: String {
+        if let rain = radio.rainCall, rain.overridesStop { return rain.advice.call }
         if let pit = radio.pitAssessment { return pit.call }
         guard b.stopLap > 0 else { return "No confirmed pit window" }
         return "Planned stop lap \(b.stopLap)."

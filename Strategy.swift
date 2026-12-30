@@ -5,7 +5,7 @@ enum RaceGoal: String, CaseIterable, Codable {
 }
 
 enum StrategyTopic: String {
-    case battle, energy, stop, traffic, undercut, overcut, tires, finish, wing, explain, trendAhead, trendBehind, safetyCar, rivals, rivalStop
+    case battle, energy, stop, traffic, undercut, overcut, tires, finish, wing, explain, trendAhead, trendBehind, safetyCar, rivals, rivalStop, rain
 }
 
 struct Advice: Equatable {
@@ -22,6 +22,32 @@ struct Advice: Equatable {
     }
 }
 
+// One answer about the weather. The key names the decision, so a change of
+// wording or numbers alone is never spoken again.
+struct RainCall: Equatable {
+    enum Key: String {
+        case far, possible, likely, hold      // Dry now, rain in the forecast.
+        case early, watch                     // Raining, slicks still work.
+        case intermediates, wets, slicks      // Change tires.
+        case right, drying, late              // Keep the tires we have.
+    }
+    let key: Key
+    let advice: Advice
+    let spoken: String
+    // The dry stop plan must not name a lap while this is set.
+    let overridesStop: Bool
+
+    init(_ key: Key, _ move: Advice.Move, _ call: String, _ reason: String, say: String? = nil, overrides: Bool = true) {
+        self.key = key
+        advice = Advice(move,call,reason)
+        spoken = say ?? call
+        overridesStop = overrides
+    }
+    var forecast: Bool { [.far,.possible,.likely,.hold].contains(key) }
+    // Nothing to act on, so attack and defend calls can take the screen.
+    var settled: Bool { key == .right || (forecast && key != .hold) }
+}
+
 // Only fresh, player-specific values enter the decision. All gaps are milliseconds.
 struct RaceSituation {
     let session: UInt64
@@ -32,6 +58,8 @@ struct RaceSituation {
     var forecast: TireForecast?
     var rivals: Advice?, rivalStop: Advice? // Neighbors' tires, and the call on their latest stop.
     var safetyCar: Advice? // The live call under caution, or the prepared one while green.
+    var weather: RainCall? // Set while rain, or wet weather tires, affect the race.
+    var rainAnswer: Advice? // The reply to "is it going to rain?"
     var frontCar: Int32 = 0, rearCar: Int32 = 0
     var frontTrend: GapChange?, rearTrend: GapChange?
     var caution = false, rain = false, inPit = false
@@ -67,10 +95,12 @@ struct RaceSituation {
     private var finalLap: Bool { lap == total }
     private var pressure: Bool { behind.map { $0 <= 900 } ?? false }
     private var close: Bool { ahead.map { $0 <= 1000 } ?? false }
-    private var deploymentReady: Bool { charge.map { $0 >= (finalLap ? 15 : protecting ? 70 : 50) } ?? false }
+    private var deploymentReady: Bool { charge.map { $0 >= (finalLap ? 15 : protecting || rain ? 70 : 50) } ?? false }
     // Two marginal conditions together rule out a discretionary attack.
     private var tightMargin: Bool {
         guard let behind, let wear, let charge else { return false }
+        // Mistakes come easily in the wet, so a pass needs a bigger cushion behind.
+        if rain && behind < 2500 { return true }
         return behind < 1500 && (wear >= 55 || charge < 60)
     }
     private var risk: Bool { (wing ?? 0) >= 10 || (wear ?? 0) >= 65 }
@@ -82,7 +112,7 @@ struct RaceSituation {
         frontCar == other.frontCar && rearCar == other.rearCar &&
         position == other.position && total == other.total && goal == other.goal &&
         inPit == other.inPit && caution == other.caution && rain == other.rain &&
-        planned == other.planned && wing == other.wing && risk == other.risk &&
+        planned == other.planned && weather?.key == other.weather?.key && wing == other.wing && risk == other.risk &&
         pressure == other.pressure && close == other.close && low == other.low &&
         tightMargin == other.tightMargin && deploymentReady == other.deploymentReady && (charge == nil) == (other.charge == nil) &&
         (ahead == nil) == (other.ahead == nil) && (behind == nil) == (other.behind == nil) &&
@@ -99,6 +129,9 @@ struct RaceSituation {
         }
         if topic == .rivals {
             return [rivals ?? Advice(.hold,"No rival tire data.","Needs fresh readings for the cars around us.")]
+        }
+        if topic == .rain {
+            return [rainAnswer ?? Advice(.hold,"No weather data.","Needs a fresh reading from an active race.")]
         }
         if caution || inPit {
             return [Advice(.hold, inPit ? "In the pits. Reassess on exit." : "Wait for green.",
@@ -119,6 +152,10 @@ struct RaceSituation {
                 return [trend.reply(ahead:front)]
             }
             return [Advice(.monitor,"No reliable trend yet.","Need six seconds with the same active rival on this lap.")]
+        }
+        // The wrong tires for the track come before any other plan.
+        if let weather, weather.advice.move == .box ? [.stop,.battle].contains(topic) : topic == .stop && weather.overridesStop {
+            return [weather.advice]
         }
         if topic == .stop, let rivalStop, rivalStop.move == .box { return [rivalStop] }
         if [.stop,.traffic,.undercut,.overcut].contains(topic) {
@@ -153,7 +190,6 @@ struct RaceSituation {
             return [Advice(.monitor,wing == 0 ? "No front wing damage reported." : "Wing damage \(wing) percent. Monitor handling.",
                            "Maximum front wing damage. Pace loss and repair time are unknown.")]
         }
-        if rain { return [Advice(.hold,"Hold position for now.","Wet conditions. Dry attack thresholds are disabled.")] }
         guard let charge else {
             return [Advice(.clarify,"What battery percentage do you see?","No fresh modern F1 energy reading.")]
         }
@@ -168,7 +204,7 @@ struct RaceSituation {
         if pressure, let behind {
             return [Advice(.defend,"Keep battery for defense.","Car behind is \(gap(behind))s back. ERS about \(charge)%.")]
         }
-        if planned == lap {
+        if planned == lap, weather?.overridesStop != true {
             return [Advice(.plan,"Planned stop this lap.","Follow the game plan. No independent pit simulation.")]
         }
         if protecting && (goal == .protect || position == 1 || (behind ?? 0) < 2500) {

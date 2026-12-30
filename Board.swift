@@ -16,6 +16,7 @@ struct Board {
     var wear: [Int]? // Front left, front right, rear left, rear right.
     var tireName = "", tireAge = 0, wingLeft = 0, wingRight = 0, penaltySeconds = 0
     var caution = 0, returning = false, red = false, rain = false
+    var weather = 0, forecast = [Forecast]() // Minutes from now, in order.
     var paused = false, inPit = false, racing = false, finished = false
 
     init(_ input: Race, _ time: Double, trends changes: (ahead: GapChange?, behind: GapChange?)) {
@@ -51,6 +52,8 @@ struct Board {
             red = r.red != 0
             rain = r.rain != 0
             paused = r.paused != 0
+            weather = Int(r.weather)
+            forecast = (0..<max(0,r.forecasts)).map { forecastAt(&r,$0) }.sorted { $0.minutes < $1.minutes }
             if r.rain != 0 { flag = "Rain" }
             if r.caution == 1 { flag = r.returning == 1 ? "Safety car coming in" : "Safety car" }
             if r.caution == 2 { flag = r.returning == 1 ? "VSC ending" : "Virtual safety car" }

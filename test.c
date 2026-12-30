@@ -55,5 +55,12 @@ int main(void){
     assert(send(6,1352)==1&&!radioClear(&s,t));
     assert(send(2,1284)==-1);p[27]=22;assert(send(2,1285)==-1);
     p[27]=0;p[7]=2;assert(send(1,753)==3&&!s.lap);
+    // Forecast samples: session type, minutes, weather, then the rain chance in the last byte.
+    memset(p+29,0,724); p[29]=4; p[35]=15; p[155]=4;
+    memcpy(p+156,(uint8_t[]){15,5,3,30,0,20,0,70, 10,10,3,30,0,20,0,90, 15,30,4,30,0,20,0,80, 15,45,9,30,0,20,0,80},32);
+    p[27]=0; assert(send(1,753)==CANCEL_CALL);
+    // Another session's sample and an unknown weather code are dropped.
+    assert(s.weather==4&&s.rain&&s.forecasts==2&&forecastAt(&s,0).minutes==5&&forecastAt(&s,0).chance==70);
+    assert(forecastAt(&s,1).weather==HEAVY_RAIN&&forecastAt(&s,2).minutes==0&&forecastAt(&s,-1).minutes==0);
     puts("Race tests passed");
 }
