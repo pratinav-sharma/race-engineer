@@ -53,6 +53,7 @@ struct ConnectView: View {
             }
             HStack(spacing:8) {
                 Button("36s demo") { radio.start(simulated:true) }
+                Button("Rain demo") { radio.start(simulated:true,rain:true) }
                 Button("Restart") { radio.start() }
                 Button(radio.recording ? "Save" : "Record") { radio.toggle() }.disabled(radio.demo)
             }.buttonStyle(QuietButton(fill:true))
