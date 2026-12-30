@@ -34,7 +34,7 @@ struct RaceSituation {
     var fuel: Advice?
     var safetyCar: Advice? // The live call under caution, or the prepared one while green.
     var racePlan: Advice? // Our own stop count, laps and tires.
-    var noMoreStops = false
+    var noMoreStops = false, staysOut = false
     var ownPlan = false // The planned lap comes from it.
     var frontCar: Int32 = 0, rearCar: Int32 = 0
     var frontTrend: GapChange?, rearTrend: GapChange?
@@ -66,6 +66,7 @@ struct RaceSituation {
         if windowOK(&r,time) != 0 { s.planned = Int(r.ideal) }
         s.ownPlan = r.ownPlan != 0
         s.noMoreStops = s.ownPlan && r.ownStops == 0
+        s.staysOut = r.staysOut
         return s
     }
 
@@ -154,7 +155,7 @@ struct RaceSituation {
         }
         if topic == .tires || topic == .finish {
             if let forecast {
-                let call = topic == .finish ? forecast.finishCall(remaining:total-lap+1) : forecast.call
+                let call = topic == .finish && staysOut ? "Yes. Our plan runs to the finish on these tires." : topic == .finish ? forecast.finishCall(remaining:total-lap+1) : forecast.call
                 return [Advice(.monitor,call,forecast.reason)]
             }
             guard let wear else { return [Advice(.clarify,"What’s the highest wear on your dash?","No fresh tire data.")] }

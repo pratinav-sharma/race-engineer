@@ -157,6 +157,8 @@ struct CallTracker {
     }
 
     private func tires(_ b: Board, _ forecast: TireForecast?) -> RaceCall? {
+        // Our plan has already allowed for this wear.
+        if b.staysOut, (b.wear?.max() ?? 0) < 70 { return nil }
         if let forecast {
             let remaining = b.total-b.lapNumber+1
             guard forecast.reached || (forecast.lapsLeft <= 2 && forecast.lapsLeft < remaining) else { return nil }

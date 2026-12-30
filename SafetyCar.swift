@@ -87,7 +87,8 @@ struct SafetyCarPlan {
     }
     private var green: Green?
     private var used = [Int32:Set<Int32>]() // Dry compounds run, by the stops made before them.
-    private var started = false, unseen = false // Joined after a stop, so earlier tires are unknown.
+    private var watching: (session: UInt64, driver: Int32)?
+    private var unseen = false // Joined after a stop, so earlier tires are unknown.
     var pitEntry: Float? // Metres into the lap, once a car has been seen turning in.
 
     private static func dry(_ compound: Int32) -> Bool { (16...18).contains(compound) }
@@ -100,8 +101,8 @@ struct SafetyCarPlan {
 
     mutating func observe(_ state: Race, lapsLeft: Int?, at time: Double) {
         var r = state
-        if let old = green, old.session != r.uid || old.driver != r.player { self = SafetyCarPlan() }
-        if !started { started = true; unseen = r.stops > 0 }
+        if let old = watching, old.session != r.uid || old.driver != r.player { self = SafetyCarPlan() }
+        if watching == nil { watching = (r.uid,r.player); unseen = r.stops > 0 }
         // A flashback undoes later stints but not the ones already run.
         if let old = green {
             // A red flag allows new tires without a stop being counted. Nothing is owed after that.
@@ -240,7 +241,7 @@ struct SafetyCarPlan {
             return stay("Too early. The planned stop is lap \(planned) and no spare set is confirmed to reach the finish.")
         }
         // One lap short is within the error of the forecast, and caution laps are gentle.
-        if worn || known?.lastLap.map({ $0 < Int(r.total)-1 }) == true {
+        if !r.staysOut && (worn || known?.lastLap.map({ $0 < Int(r.total)-1 }) == true) {
             return box("These tires are not expected to reach the finish.")
         }
         // A bonus stop must cost nothing. The virtual version ends too soon to rely on.

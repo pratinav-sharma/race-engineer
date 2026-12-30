@@ -155,6 +155,10 @@ int main(void){
     check(!strcmp(line,"Planned stop lap 8 for hards.")&&!own.rejoin);
     n=demoPacket(1,1,p,sizeof p);feed(&own,p,n,1.1);
     check(own.ideal==8&&own.latest==10&&own.gameIdeal==5);
+    // A race followed by a second one that weekend is a sprint.
+    check(!own.sprint);
+    n=demoPacket(1,1,p,sizeof p);p[23]=9;p[732]=2;p[733]=15;p[734]=16;feed(&own,p,n,1.1);
+    check(own.sprint);
     setRacePlan(&own,0,0,0,0);
     radioLine(&own,REQUEST_PLAN,1.1,line,sizeof line);
     check(!strcmp(line,"No more stops planned.")&&!windowOK(&own,1.1));

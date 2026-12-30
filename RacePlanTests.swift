@@ -194,6 +194,30 @@ import Foundation
         precondition(set.compound == 17 && !set.covers)
     }
 
+    static func secondReview() {
+        // A sprint needs no stop, and gentle wear means it gets none.
+        var d = Drive(total:20,[(16,12,12,-600,0)])
+        d.rate = [16:3,17:2,18:1.5]; d.r.sprint = 1
+        d.lap(); d.lap(); d.send()
+        precondition(d.stops.isEmpty && d.r.staysOut)
+        // The safety car and the race screen trust a plan that runs just past 65%.
+        d.safety.observe(d.r,lapsLeft:2,at:d.time)
+        d.r.lap = 14; d.wear = 66; d.send()
+        precondition(d.r.staysOut == (d.plan.choice?.stretched == false))
+        d.r.caution = 1
+        setRacePlan(&d.r,0,0,0,0)
+        precondition(!d.safety.advice(d.r,at:d.time)!.reason.contains("not expected"))
+        d.r.ownWorn = 1
+        precondition(d.safety.advice(d.r,at:d.time)!.reason.contains("not expected"))
+        // A race joined in the wet after a stop says nothing about the next one.
+        var plan = SafetyCarPlan(), r = d.r
+        r.caution = 0; r.rain = 1; r.stops = 1; r.compound = 7
+        plan.observe(r,lapsLeft:nil,at:d.time)
+        r.uid = 77; r.rain = 0; r.stops = 0; r.compound = 17
+        plan.observe(r,lapsLeft:nil,at:d.time)
+        precondition(plan.needsChange(r))
+    }
+
     static func demo() {
         var live = Race(), plan = RacePlan(), safety = SafetyCarPlan(), radio = PlanRadio(), heard = [String]()
         var bytes = [UInt8](repeating:0,count:1460)
@@ -246,7 +270,7 @@ import Foundation
     }
 
     static func main() {
-        oneStop(); twoStops(); rules(); changes(); safetyCarAgrees(); reviewed(); demo(); steady(); speed()
+        oneStop(); twoStops(); rules(); changes(); safetyCarAgrees(); reviewed(); secondReview(); demo(); steady(); speed()
         print("Race plan checks passed — one stop, two stops, rules, changes, safety car, demo.")
     }
 }

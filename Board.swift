@@ -12,6 +12,7 @@ struct Board {
     // Structured readings for the race screen and the strategy timeline.
     var session: UInt64 = 0
     var season = 0
+    var staysOut = false
     var ownPlan = false, planTires = "" // Our plan sets the stop, and the tires for it.
     var lapNumber = 0, total = 0, place = 0, stopLap = 0, lastStopLap = 0
     var aheadTrend: GapChange?, behindTrend: GapChange?
@@ -60,6 +61,7 @@ struct Board {
             if r.paused != 0 { flag = "Paused or spectating" }
             if r.red != 0 { flag = "Red flag" }
         }
+        staysOut = r.staysOut
         if windowOK(&r,time) != 0 {
             stopLap = Int(r.ideal)
             lastStopLap = Int(max(r.ideal,r.latest))

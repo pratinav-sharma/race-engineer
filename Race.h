@@ -36,6 +36,8 @@ typedef struct {
     SetPace paces[TYRE_SETS]; // Same order as sets.
     // The game's own pit window. ideal, latest and rejoin hold the window in use.
     int gameIdeal, gameLatest, gameRejoin, gameBlocked;
+    int sprint; // An earlier race of the weekend, with no compulsory stop.
+    int ownWorn; // Our plan ends with heavily worn tires, so a cheap stop is still welcome.
     int ownPlan, ownStops, ownCompound; // Our race plan is in use, its stops left, and the tires for the next.
     int format; // UDP format of this session, 2025 or 2026.
     // Car Telemetry 2, format 2026 only. Valid while packet 16 is fresh.

@@ -96,7 +96,8 @@ enum RadioIntent: Equatable {
             return .strategy(.rivals,phrase)
         case "safety car plan", "what if there s a safety car", "what if there is a safety car",
              "what if we get a safety car": return .strategy(.safetyCar,phrase)
-        case "race plan", "what s the race plan", "one stop or two", "one stop or two stop", "are we on a one stop",
+        case "race plan", "what s the race plan", "one stop or two", "one stop or two stop", "one stop or two stops", "how many stops are left",
+             "how many stops do we have left", "how many stops left", "are we on a one stop",
              "are we on a two stop", "how many stops", "how many stops are we doing", "how many more stops", "what s the plan":
             return .strategy(.racePlan,phrase)
         case "undercut", "under cut", "can we undercut", "can we undercut him", "what about the undercut":
@@ -118,6 +119,7 @@ enum RadioIntent: Equatable {
               ["where","should","can","do","what","when","how","could","would","will","is","are"].contains(first),
               words.contains(where: { ["i","we","my","our","the"].contains($0) }) else { return nil }
         let tokens = Set(words)
+        if phrase.hasPrefix("how many") && tokens.contains("stops") { return .strategy(.racePlan,phrase) }
         if phrase.contains("safety car") { return .strategy(.safetyCar,phrase) }
         if !tokens.isDisjoint(with:["tires","tyres","rubber","wear"]),
            !tokens.isDisjoint(with:["end","finish","make","last","distance"]) && !tokens.contains("long") {

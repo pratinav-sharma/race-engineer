@@ -8,6 +8,8 @@ struct PitAssessment: Equatable {
 }
 
 extension Race {
+    // Our plan runs to the finish on this set, past the usual 65% planning point if need be.
+    var staysOut: Bool { ownPlan != 0 && ownStops == 0 && ownWorn == 0 }
     // Tires for the next stop in our own plan, ready to follow "box this lap".
     var planTires: String {
         ownPlan == 0 ? "" : ownCompound == 16 ? " for softs" : ownCompound == 17 ? " for mediums" : ownCompound == 18 ? " for hards" : ""

@@ -84,9 +84,9 @@ struct RacePlan {
         // Hold the plan through cautions. The safety car call decides then.
         guard r.pit == 0, r.caution == 0, r.paused == 0, !crossed, Self.dry(r.compound),
               fresh(&r,7,time) != 0, fresh(&r,10,time) != 0, setsReady(r,at:time) else { return }
-        // Full-length and half-length races need two dry compounds. Very short ones do not,
-        // unless the game itself planned a stop.
-        let ruled = gameStops || r.trackLength == 0 || Int(r.trackLength)*Int(r.total) >= 60_000
+        // Races need two dry compounds, except sprints and very short ones. The game
+        // planning a stop settles it.
+        let ruled = gameStops || r.sprint == 0 && (r.trackLength == 0 || Int(r.trackLength)*Int(r.total) >= 60_000)
         let now = Key(lap:r.lap,stops:r.stops,compound:r.compound,fitted:r.lap-r.age,loss:r.pitLossMS,
                       change:needsChange && ruled && !wet)
         guard key != now else { return }
@@ -273,16 +273,14 @@ struct RacePlan {
                 }
             }
             let options = found.compactMap { $0 }
-            guard var best = options.min(by: {
-                $0.cost+Self.extraStopGain*Double($0.stops.count) < $1.cost+Self.extraStopGain*Double($1.stops.count)
-            }) else { continue }
-            if let old = choice {
-                let kept = Array(old.best.stops.dropFirst(max(Int(r.stops)-old.made,0)))
-                if kept != best.stops, let cost = cost(kept,kept:true),
-                   cost+Self.extraStopGain*Double(kept.count-best.stops.count) <= best.cost+Self.switchGain {
-                    best = Option(stops:kept,cost:cost)
-                }
+            func score(_ o: Option) -> Double { o.cost+Self.extraStopGain*Double(o.stops.count) }
+            let fresh = options.min { score($0) < score($1) }
+            let kept = choice.flatMap { old -> Option? in
+                let stops = Array(old.best.stops.dropFirst(max(Int(r.stops)-old.made,0)))
+                return cost(stops,kept:true).map { Option(stops:stops,cost:$0) }
             }
+            guard var best = kept ?? fresh else { continue }
+            if let fresh, score(best) > score(fresh)+Self.switchGain { best = fresh }
             var latest = best.stops.first?.lap ?? 0
             while latest > 0, let slower = cost([Stop(lap:latest+1,compound:best.stops[0].compound)]+best.stops.dropFirst(),kept:true),
                   slower <= best.cost+Self.switchGain { latest += 1 }
@@ -308,6 +306,7 @@ struct RacePlan {
         }
         let next = choice.best.stops.first
         setRacePlan(&r,Int32(choice.best.stops.count),Int32(next?.lap ?? 0),Int32(choice.latest),next?.compound ?? 0)
+        r.ownWorn = choice.stretched ? 1 : 0
     }
 }
 

@@ -68,6 +68,7 @@ void setRacePlan(Race *r,int stops,int ideal,int latest,int compound){
     // Remember a game target already served, so it stays silent if ours is withdrawn.
     if(stops>=0&&!r->ownPlan)r->gameBlocked=r->blocked;
     if(stops<0&&r->ownPlan)r->blocked=r->gameBlocked;
+    r->ownWorn=0;
     r->ownPlan=stops>=0; r->ownStops=stops>0?stops:0; r->ownCompound=stops>0?compound:0;
     if(r->ownPlan){
         r->ideal=stops?ideal:0; r->latest=stops?latest:0;
@@ -82,6 +83,9 @@ static int session(Race *r,const uint8_t *p,double now){
     r->paused=p[43]||p[44]; r->rain=p[29]>=3; r->caution=p[153];
     r->gameIdeal=p[682]; r->gameLatest=p[683]; r->gameRejoin=p[684];
     useWindow(r);
+    // The weekend list names each session type. A race with another still to come is the sprint.
+    r->sprint=0;
+    if(p[35]==15)for(int j=0;j<p[732]&&j<12;j++)if(p[733+j]==16)r->sprint=1;
     updatePlan(r);
     if(previous!=r->caution)r->returning=0;
     if(running(r,now)&&previous!=r->caution){
