@@ -144,6 +144,31 @@ int main(void){
     garage.blocked=12;garage.stops=1;
     n=demoPacket(3,2,p,sizeof p);
     check(feed(&garage,p,n,1.3)>0&&!garage.stops&&!garage.blocked);
+    // Our race plan replaces the game's window until a stop, then hands it back.
+    Race own={0};
+    n=demoPacket(0,2,p,sizeof p);feed(&own,p,n,1);
+    n=demoPacket(0,1,p,sizeof p);feed(&own,p,n,1);
+    check(own.ideal==5&&own.rejoin==12);
+    setRacePlan(&own,1,8,10,18);
+    char line[128];
+    radioLine(&own,REQUEST_PLAN,1,line,sizeof line);
+    check(!strcmp(line,"Planned stop lap 8 for hards.")&&!own.rejoin);
+    n=demoPacket(1,1,p,sizeof p);feed(&own,p,n,1.1);
+    check(own.ideal==8&&own.latest==10&&own.gameIdeal==5);
+    // A race followed by a second one that weekend is a sprint.
+    check(!own.sprint);
+    n=demoPacket(1,1,p,sizeof p);p[23]=9;p[732]=2;p[733]=15;p[734]=16;feed(&own,p,n,1.1);
+    check(own.sprint);
+    setRacePlan(&own,0,0,0,0);
+    radioLine(&own,REQUEST_PLAN,1.1,line,sizeof line);
+    check(!strcmp(line,"No more stops planned.")&&!windowOK(&own,1.1));
+    setRacePlan(&own,1,8,10,18);
+    n=demoPacket(2,2,p,sizeof p);p[29+34]=1;feed(&own,p,n,1.2);
+    check(!own.ownPlan&&!own.ownCompound&&own.ideal==5&&own.blocked==5);
+    // Tyre set pace is signed.
+    n=strategyPacket(0,12,p,sizeof p);
+    check(feed(&garage,p,n,1.4)>0&&setPaceAt(&garage,3).deltaMS==-1000&&setPaceAt(&garage,3).usable==2);
+    check(setPaceAt(&garage,0).wear==20&&!setPaceAt(&garage,20).usable);
     if(!failures)puts("Regression tests passed.");
     return failures?1:0;
 }

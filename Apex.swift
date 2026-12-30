@@ -116,6 +116,9 @@ final class Radio: ObservableObject {
     private var cautionRadio = CautionRadio()
     private var rivals = RivalWatch()
     private var meter = PitLossMeter()
+    private var racePlanner = RacePlan()
+    private var planRadio = PlanRadio()
+    @Published private(set) var racePlan: RacePlan.Choice?
     private var manualLoss = false
     // The answer prepared for a safety car while the race is still green.
     @Published private(set) var safetyCarPlan: Advice?
@@ -344,6 +347,7 @@ final class Radio: ObservableObject {
         snapshot.rivals = RivalWatch.tires(race,at:time)
         snapshot.rivalStop = rivals.standing(race) ?? rivals.recent(at:time)
         snapshot.safetyCar = safety.advice(race,at:time)
+        snapshot.racePlan = racePlanner.current(race).map { $0.advice(at:Int(race.lap)) }
         snapshot.frontTrend = trends.ahead
         snapshot.rearTrend = trends.behind
         return snapshot
@@ -470,6 +474,12 @@ final class Radio: ObservableObject {
             var answered = current
             answered.rivalStop = call
             report(call,for:answered,topic:.rivalStop,usedAI:false)
+            return
+        }
+        if tacticalCalls, let call = planRadio.next(racePlanner.current(race),race:race,clear:clear && time >= strategyAfter && !current.caution &&
+                                                    rivals.standing(race) == nil,quiet:quiet) {
+            watch.acknowledged(at:time)
+            report(call,for:current,topic:.racePlan,usedAI:false)
             return
         }
         let fuelClear = clear && time >= strategyAfter && rivals.standing(race) == nil
@@ -610,6 +620,9 @@ final class Radio: ObservableObject {
         cautionRadio = CautionRadio()
         rivals = RivalWatch()
         meter = PitLossMeter()
+        // Coming back to the same race keeps the wear measured so far.
+        if simulated || demo { racePlanner = RacePlan(); planRadio = PlanRadio() }
+        racePlan = nil
         fuel = FuelWatch()
         manualLoss = false
         stint = Stint()
@@ -686,6 +699,7 @@ final class Radio: ObservableObject {
         pitStrategy = PitStrategy()
         pitAssessment = nil
         pitLoss = 0
+        racePlan = nil
         safetyCarPlan = nil
         stint = Stint()
         tireForecast = nil
@@ -761,6 +775,10 @@ final class Radio: ObservableObject {
         updatePitLoss(packet:packet,at:time)
         rivals.observe(race,packet:packet,event:event,at:time)
         if let entry = rivals.pitEntry { safety.pitEntry = entry }
+        racePlanner.observe(race,packet:packet,needsChange:safety.needsChange(race),from:safety.boxLap(race),at:time)
+        racePlanner.apply(to:&race)
+        let planned = racePlanner.current(race)
+        if racePlan != planned { racePlan = planned }
         if Int(race.pitLossMS)/1000 != pitLoss { pitLoss = Int(race.pitLossMS)/1000 }
         if event == CANCEL_CALL || event == FULL_SC || event == VIRTUAL_SC || event == RED_FLAG {
             gapHistory = GapHistory()

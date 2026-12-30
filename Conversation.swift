@@ -130,10 +130,10 @@ struct Conversation {
                 return .say("Wing damage changed from \(before) to \(now) percent.")
             }
             if let target = current.planned, target != old.planned {
-                return .say("Game target now lap \(target).")
+                return .say("\(current.ownPlan ? "Planned stop" : "Game target") now lap \(target).")
             }
             if old.planned != nil && current.planned == nil {
-                return .say("The game window is no longer confirmed.")
+                return .say(current.noMoreStops ? "No more stops planned." : "The pit window is no longer confirmed.")
             }
             let rear = last.subject == .strategy(.trendBehind)
             let slot = rear ? old.rearCar : old.frontCar
