@@ -3,7 +3,7 @@ import Foundation
 // The one thing the driver should see at a glance, with its reason underneath.
 struct RaceCall: Equatable {
     enum Kind {
-        case box, attack, defend, hold, tires, damage, penalty
+        case box, attack, defend, hold, tires, fuel, damage, penalty
         case caution, redFlag, rain, pitLane, paused, finish, offline, waiting
     }
     let kind: Kind
@@ -29,6 +29,7 @@ struct RaceCall: Equatable {
         case .recharge: self.init(.hold,"Battery",advice.call,advice.reason)
         case .plan: self.init(.hold,"Pit plan",advice.call,advice.reason)
         case .clarify: self.init(.hold,"Question",advice.call,advice.reason)
+        case .fuel: self.init(.fuel,"Fuel",advice.call,advice.reason)
         case .monitor: self.init(.hold,"Radio",advice.call,advice.reason)
         case .hold: self.init(.hold,"Hold",advice.call,advice.reason)
         // A prepared answer must never look like an order to stop.

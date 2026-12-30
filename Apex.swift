@@ -121,6 +121,7 @@ final class Radio: ObservableObject {
     @Published private(set) var pitAssessment: PitAssessment?
     @Published private(set) var pitLoss = 0
     private var stint = Stint()
+    private var fuel = FuelWatch() // Follows the session itself, so a pause keeps its laps.
     @Published private(set) var tireForecast: TireForecast?
     private var gapHistory = GapHistory()
     private var watch = TacticalWatch()
@@ -213,6 +214,14 @@ final class Radio: ObservableObject {
         guard !locked else { return }
         var buf = [CChar](repeating: 0, count: 256)
         let time = now
+        // The game's planned stop must not contradict the rain call.
+        if kind == REQUEST_PLAN || (kind == REQUEST_STATUS && windowOK(&race,time) != 0 && race.ideal <= race.lap+1),
+           let snapshot = situation(at:time), let weather = snapshot.weather, weather.overridesStop {
+            conversation.remember(.strategy(.rain),state:snapshot,move:weather.advice.move,at:time)
+            show(weather.advice,for:snapshot,topic:.rain,at:time)
+            say((kind == REQUEST_STATUS ? "Lap \(race.lap), P \(race.pos). " : "") + weather.advice.call,urgent:urgent)
+            return
+        }
         if radioLine(&race,kind,time,&buf,256) > 0 {
             if urgent, Question(rawValue:kind) != nil, let snapshot = situation(at:time) {
                 awaitingLoss = nil
@@ -306,6 +315,7 @@ final class Radio: ObservableObject {
         let trends = gapHistory.changes(at:time)
         snapshot.forecast = stint.forecast(race,at:time)
         snapshot.pitAdvice = pitStrategy.assess(race,at:time,lapsLeft:snapshot.forecast?.lapsLeft)
+        snapshot.fuel = fuel.advice(race,at:time)
         snapshot.rivals = RivalWatch.tires(race,at:time)
         snapshot.rivalStop = rivals.standing(race) ?? rivals.recent(at:time)
         snapshot.weather = rain.call(race,plan:safety,lapsLeft:snapshot.forecast?.lapsLeft,at:time)
@@ -464,6 +474,14 @@ final class Radio: ObservableObject {
             report(call,for:answered,topic:.rivalStop,usedAI:false)
             return
         }
+        let fuelClear = clear && time >= strategyAfter && standing == nil
+        if tacticalCalls, let call = fuel.next(race,at:time,clear:fuelClear,quiet:quiet) {
+            watch.acknowledged(at:time)
+            var answered = current
+            answered.fuel = call
+            report(call,for:answered,topic:.fuel,usedAI:false)
+            return
+        }
         let canCall = clear && time >= strategyAfter && !quiet && tacticalCalls && !demo &&
                       standing == nil
         if let call = watch.observe(current,at:time,clear:canCall) {
@@ -486,6 +504,7 @@ final class Radio: ObservableObject {
         if let order = standingOrder(weather)?.call ?? (kind > 0 && tacticalCalls && weather?.overridesStop == true &&
                                                         windowOK(&race,time) != 0 && race.ideal <= race.lap+1 ? weather?.advice : nil) {
             say("Lap \(race.lap), P \(race.pos). " + order.call)
+            if let weather, order == weather.advice, order.move == .box { rainRadio.announced(weather.key,race,at:time) }
         } else if kind > 0 {
             answer(kind,urgent:false)
             routine = true
@@ -598,6 +617,7 @@ final class Radio: ObservableObject {
         rainRadio = RainRadio()
         rainCall = nil
         meter = PitLossMeter()
+        fuel = FuelWatch()
         manualLoss = false
         stint = Stint()
         tireForecast = nil
@@ -744,6 +764,7 @@ final class Radio: ObservableObject {
         guard !locked else { return true }
         let packet = Int(data[data.startIndex+6])
         updateReport(packet:packet,event:event,at:time)
+        fuel.observe(race,packet:packet,event:event,at:time)
         stint.observe(race,packet:packet,event:event,at:time)
         pitStrategy.observe(race,packet:packet,event:event,at:time)
         updatePitLoss(packet:packet,at:time)
@@ -804,6 +825,7 @@ final class Radio: ObservableObject {
         updateLapCall(time)
         updateMic(time)
         board = Board(race,time,trends:gapHistory.changes(at:time))
+        board.fuelLow = race.race != 0 && fuel.low(race,at:time)
         updateCall(time)
         status = demo ? "Demo" : (board.connected ? "Live" : "Waiting for lap data")
     }

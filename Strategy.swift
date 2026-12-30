@@ -5,12 +5,12 @@ enum RaceGoal: String, CaseIterable, Codable {
 }
 
 enum StrategyTopic: String {
-    case battle, energy, stop, traffic, undercut, overcut, tires, finish, wing, explain, trendAhead, trendBehind, safetyCar, rivals, rivalStop, rain
+    case battle, energy, stop, traffic, undercut, overcut, tires, finish, wing, explain, trendAhead, trendBehind, safetyCar, rivals, rivalStop, fuel, rain
 }
 
 struct Advice: Equatable {
     enum Move: String {
-        case attack, defend, recharge, protect, hold, plan, monitor, clarify, box, stayOut
+        case attack, defend, recharge, protect, hold, plan, monitor, clarify, box, stayOut, fuel
     }
     let move: Move
     let call: String
@@ -43,6 +43,8 @@ struct RainCall: Equatable {
         spoken = say ?? call
         overridesStop = overrides
     }
+    // Grip is changing under us, so this is no moment to attack.
+    var slippery: Bool { [.early,.watch,.drying,.late].contains(key) }
     var forecast: Bool { [.far,.possible,.likely,.hold].contains(key) }
     // Nothing to act on, so attack and defend calls can take the screen.
     var settled: Bool { key == .right || (forecast && key != .hold) }
@@ -57,6 +59,7 @@ struct RaceSituation {
     var pitAdvice: PitAssessment?
     var forecast: TireForecast?
     var rivals: Advice?, rivalStop: Advice? // Neighbors' tires, and the call on their latest stop.
+    var fuel: Advice?
     var safetyCar: Advice? // The live call under caution, or the prepared one while green.
     var weather: RainCall? // Set while rain, or wet weather tires, affect the race.
     var rainAnswer: Advice? // The reply to "is it going to rain?"
@@ -132,6 +135,9 @@ struct RaceSituation {
         }
         if topic == .rain {
             return [rainAnswer ?? Advice(.hold,"No weather data.","Needs a fresh reading from an active race.")]
+        }
+        if topic == .fuel {
+            return [fuel ?? Advice(.hold,"No fuel reading yet.","Needs fresh race data and one full green lap after lap one.")]
         }
         if caution || inPit {
             return [Advice(.hold, inPit ? "In the pits. Reassess on exit." : "Wait for green.",
@@ -210,6 +216,9 @@ struct RaceSituation {
         if protecting && (goal == .protect || position == 1 || (behind ?? 0) < 2500) {
             return [Advice(.protect,position <= 3 ? "Protect the podium." : "Hold position for now.",
                            "P\(position). \(goal == .protect ? "You requested a defensive race." : "Protect track position while on the podium.")")]
+        }
+        if close && weather?.slippery == true {
+            return [Advice(.hold,"Hold position for now.","Grip is changing. Sort the tires out before attacking.")]
         }
         if close && deploymentReady {
             guard let behind else {

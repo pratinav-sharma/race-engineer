@@ -5,6 +5,7 @@ struct Board {
     var connected = false
     var position = "—", lap = "—", speed = "—", last = "—", best = "—"
     var ahead = "—", behind = "—", battery = "—", drs = "—", wingLabel = "DRS", overtake = "", fuel = "—"
+    var fuelLow = false
     var front = "—", rear = "—", compound = "Tires", wing = "—"
     var flag = "", penalty = "", plan = "No confirmed pit window"
     init() {}

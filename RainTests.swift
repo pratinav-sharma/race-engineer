@@ -16,6 +16,7 @@ import Foundation
         wets()
         cautions()
         limits()
+        reviewed()
         speech()
         guard failed == 0 else { exit(1) }
         print("Rain checks passed — forecast, tire changes, pace evidence, safety car, limits, speech and demo.")
@@ -97,13 +98,17 @@ import Foundation
             if slot == 0 { r.compound = compound }
         }
         // Everyone completes a lap in the given time, by slot. A missing slot repeats the first.
-        mutating func lap(_ ms: Int32..., pits: Set<Int> = []) {
+        mutating func lap(_ ms: Int32..., pits: Set<Int> = [], lineInLane: Bool = false) {
             for slot in pits { car(slot) { $0.pit = 1 } }
             if pits.contains(0) { r.pit = 1 }
             see(2)
-            for slot in pits { car(slot) { $0.pit = 0; $0.stops += 1 } }
+            if !lineInLane { for slot in pits { car(slot) { $0.pit = 0; $0.stops += 1 } } }
             r.lap += 1; r.age += 1; r.lastMS = UInt32(ms[0])
             for i in 0..<6 { car(i) { $0.lap += 1; $0.lastMS = i < ms.count ? ms[i] : ms[0] } }
+            if lineInLane {
+                see(2)
+                for slot in pits { car(slot) { $0.pit = 0; $0.stops += 1 } }
+            }
             if pits.contains(0) { r.pit = 0; r.stops += 1; r.age = 0 }
             see(2)
             plan.observe(r,lapsLeft:nil,at:time)
@@ -326,6 +331,79 @@ import Foundation
         check(t.call?.key == .early,"\(t.call!)")
     }
 
+    // Cases found in code review.
+    static func reviewed() {
+        let steady: [(Int32,Int32,Int32)] = [(5,3,80),(10,3,80),(15,3,80)]
+        // Just back on slicks in light rain is not two laps without a clean lap.
+        var t = wetStint(); t.weather(3,steady)
+        t.lap(100_000); t.lap(100_000)
+        t.fit(0,16); t.lap(118_000,pits:[0]); t.see(7)
+        check(t.call?.key == .early || t.call?.key == .watch,"\(t.call as Any)")
+        t.lap(118_000)
+        check(t.call?.advice.move == .stayOut,"\(t.call as Any)")
+
+        // Rivals crossing the line inside the pit lane are judged on their first flying lap.
+        t = Track(); t.dryLaps(); t.weather(3,steady)
+        t.fit(1,7); t.fit(2,7)
+        t.lap(95_000,118_000,118_000,95_000,95_000,95_000,pits:[1,2],lineInLane:true)
+        t.lap(96_000,115_000,115_000,96_000,96_000,96_000)
+        check(t.call?.key == .watch,"\(t.call as Any)")
+        t.lap(97_500,95_000,95_200,97_500,97_500,97_500)
+        check(t.call?.key == .intermediates,"\(t.call as Any)")
+
+        // The safety car is coming in, so the cheap stop has gone. Heavy rain still needs it.
+        t = Track(); t.dryLaps(); t.weather(3,steady)
+        t.r.caution = 1
+        check(t.caution?.move == .box)
+        t.r.returning = 1
+        check(t.caution?.move == .stayOut,"\(t.caution as Any)")
+        t.weather(4,[(5,4,90)])
+        check(t.caution?.move == .box)
+
+        // Asked in the pit lane while it rains.
+        t = wetStint(4); t.weather(4,[(5,4,90),(10,1,10),(15,1,10)]); t.r.pit = 1
+        check(t.call == nil && t.rain.answer(t.r,current:nil).call == "Heavy rain now. Should stop within 10 minutes.")
+
+        // A wet start still learns the dry pace once lap times settle.
+        t = Track(compound:7); t.weather(3,steady); t.lap(100_000); t.weather(1)
+        for i in 0..<6 { t.fit(i,17) }
+        for ms: Int32 in [118_000,115_000,97_000,93_000,90_500,90_000,90_000] { t.lap(ms) }
+        t.weather(3,steady); t.lap(93_000); t.lap(93_000); t.lap(93_000)
+        check(t.call?.key == .early && t.call!.advice.reason.contains("off dry pace"),"\(t.call as Any)")
+
+        // A stop we owe is not skipped because it won't win its time back.
+        t = Track(total:12); t.dryLaps(6); t.r.ideal = 10; t.r.latest = 11; t.lap(90_000)
+        t.weather(3,[(5,3,80)]); t.lap(100_000); t.lap(100_000)
+        check(t.r.lap == 10 && t.plan.needsChange(t.r) && t.call?.advice.move == .box,"\(t.call as Any)")
+
+        // A small measured gain must not hide the pace rule.
+        t = wetStint(); t.weather(1)
+        t.r.total = t.r.lap+16
+        t.fit(1,16); t.fit(2,16)
+        t.lap(97_000,118_000,118_000,97_000,97_000,97_000)
+        t.lap(97_000,115_000,115_000,97_000,97_000,97_000)
+        t.lap(95_000,94_000,94_000,95_000,95_000,95_000)
+        check(t.call?.key == .slicks,"\(t.call as Any)")
+
+        // The rain stops while we are still on slicks and the track is soaked.
+        t = Track(); t.dryLaps(); t.weather(3,steady)
+        t.fit(1,7); t.fit(2,7)
+        t.lap(98_000,118_000,118_000,98_000,98_000,98_000)
+        t.lap(98_000,115_000,115_000,98_000,98_000,98_000)
+        t.weather(1)
+        check(t.call?.key == .right && t.call!.advice.call.contains("drying"),"\(t.call as Any)")
+        t.lap(103_000,97_000,97_000,103_000,103_000,103_000)
+        check(t.call?.key == .intermediates,"\(t.call as Any)")
+        t.lap(91_000,97_000,97_000,91_000,91_000,91_000)
+        check(t.call == nil)
+
+        // Worn slicks in the rain are changed, or the planned stop stands if it will soon dry.
+        t = Track(); t.dryLaps(); t.weather(3,steady); t.lap(93_000); t.r.wear = 72
+        check(t.call?.key == .intermediates)
+        t.weather(3,[(5,1,10),(10,1,10)])
+        check(t.call?.key == .early && t.call?.overridesStop == false)
+    }
+
     static func speech() {
         var r = Race()
         r.uid = 1
@@ -349,6 +427,12 @@ import Foundation
         r.stops = 0; radio = RainRadio()
         _ = run(box,0,5)
         check(run(right,5,20) == ["Stay out. Right tires."]) // An order must be taken back.
+        radio = RainRadio()
+        _ = run(box,0,5)
+        check(run(nil,5,10,quiet:true) == ["Stay out. The rain has stopped."]) // So must one the weather overtook.
+        radio = RainRadio()
+        radio.announced(.intermediates,r,at:0)
+        check(run(box,0,20).isEmpty) // The lap call already gave it.
         radio = RainRadio()
         check(run(early,0,10,quiet:true).isEmpty && run(box,10,5,quiet:true).count == 1)
         radio = RainRadio()

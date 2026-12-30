@@ -24,8 +24,11 @@ struct RainPlan {
     private struct Pace { let rubber: Rubber; let ms: Int; let lap: Int32 }
     private struct Entry {
         var lap: Int32 = 0
+        var since: Int32 = 0 // First full lap these tires can be judged on.
         var rubber: Rubber?
         var sawStart = false, dirty = false, pitted = false, outLap = false
+        var inLane = false // Crossed the line in the pit lane, still on the same visit.
+        var lastSlick: Int?
         var base = [Int]() // Recent clean laps on a dry track.
         var latest: Pace?
         func fresh(_ laps: Int32 = RainPlan.freshFor) -> Bool { latest.map { lap-$0.lap <= laps } ?? false }
@@ -117,24 +120,34 @@ struct RainPlan {
                 let ms = Int(car.lastMS)
                 if e.sawStart, !e.dirty, !e.pitted, !e.outLap, let rubber, (20_000...600_000).contains(ms) {
                     e.latest = Pace(rubber:rubber,ms:ms,lap:car.lap)
-                    if rubber == .slick, e.lap > 1, phase == 0, !rained || e.normal.map({ Double(ms) <= Double($0)*1.02 }) == true {
-                        e.base.append(ms)
-                        if e.base.count > 3 { e.base.removeFirst() }
+                    if rubber == .slick, e.lap > 1, phase == 0 {
+                        // After rain, a lap is dry pace if it matches the old one. With none, as
+                        // after a wet start, wait until the times stop falling.
+                        let dry = e.normal.map { Double(ms) <= Double($0)*1.02 } ??
+                            (r.lap-phaseLap > 3 && e.lastSlick.map { abs(ms-$0)*100 <= $0 } == true)
+                        if !rained || dry {
+                            e.base.append(ms)
+                            if e.base.count > 3 { e.base.removeFirst() }
+                        }
+                        e.lastSlick = ms
                     }
                     if slot == Int(r.player), rubber == .inter, phase > 0 { wetPace = min(wetPace ?? ms,ms) }
                 }
                 e.outLap = e.pitted
+                e.inLane = e.pitted && car.pit != 0
                 e.pitted = false
                 e.sawStart = true
                 e.dirty = false
                 e.lap = car.lap
             } else if packet == 2, car.lap != e.lap {
                 // A flashback or a gap in the data. Keep the dry pace, not the partial lap.
-                e = Entry(lap:car.lap,rubber:rubber,base:e.base)
+                e = Entry(lap:car.lap,since:e.lap == 0 ? car.lap : car.lap+1,rubber:rubber,base:e.base)
             }
+            if rubber != e.rubber, e.rubber != nil { e.since = car.lap+1 }
+            if car.pit == 0 { e.inLane = false }
             if rubber != e.rubber { e.dirty = e.dirty || (e.rubber != nil && !e.pitted && !e.outLap); e.rubber = rubber }
             e.dirty = e.dirty || disturbed || (slot == Int(r.player) && r.invalidLap != 0)
-            e.pitted = e.pitted || car.pit != 0
+            e.pitted = e.pitted || (car.pit != 0 && !e.inLane)
         }
     }
 
@@ -210,10 +223,17 @@ struct RainPlan {
 
     func call(_ r: Race, plan: SafetyCarPlan, lapsLeft: Int?, at time: Double) -> RainCall? {
         guard session == r.uid, driver == r.player, phase >= 0, Self.ready(r,time), let mine = Rubber(r.compound) else { return nil }
-        if phase == 0 && mine == .slick { return before(r,plan:plan,lapsLeft:lapsLeft) }
+        if phase == 0 && mine == .slick {
+            if !soaked(r) || coming(r).map({ $0.chance >= Self.likely }) == true { return before(r,plan:plan,lapsLeft:lapsLeft) }
+        }
         let after = Int(r.total-r.lap)
         guard after >= 1 else { return RainCall(.late,.stayOut,"Stay out.","Final lap.") }
         return change(r,from:mine,plan:plan,at:time)
+    }
+
+    // The rain has stopped but slicks are still slow.
+    private func soaked(_ r: Race) -> Bool {
+        rained && phase == 0 && (slowdown(r,on:.slick).map { $0 > 1.04 } == true || faster(.inter,than:.slick,r) != nil)
     }
 
     // Dry track, slicks on. Stretch the stint so one stop covers the rain too.
@@ -243,7 +263,9 @@ struct RainPlan {
     private func change(_ r: Race, from mine: Rubber, plan: SafetyCarPlan, at time: Double) -> RainCall {
         let heavy = phase >= Int32(HEAVY_RAIN), storm = phase == Int32(STORM)
         let inPhase = Int(r.lap-phaseLap) // Laps since the weather last changed.
-        let live = r.caution == 1 || r.caution == 2
+        // Once the safety car is coming in, a stop costs nearly full time again.
+        let live = Self.cheap(r)
+        let worn = Int(r.wear) >= SafetyCarPlan.wornOut
         let dryIn = phase > 0 ? Self.firstDry(r) : nil
         let staysHeavy = heavy && Self.heaviest(r,within:5) >= Int32(HEAVY_RAIN)
         let slow = slowdown(r,on:mine)
@@ -255,7 +277,9 @@ struct RainPlan {
         }
         func quicker(_ to: Rubber) -> RainCall? {
             guard let gain = faster(to,than:mine,r) else { return nil }
-            return box(to,Self.describe(gain,on:to),gain:gain.ms,least:1)
+            // Not worth a stop on this evidence alone. The other rules still apply.
+            let call = box(to,Self.describe(gain,on:to),gain:gain.ms,least:1)
+            return call.advice.move == .box ? call : nil
         }
 
         switch mine {
@@ -264,19 +288,28 @@ struct RainPlan {
                 let wets = staysHeavy && (advantage(of:.inter,over:.wet,r)?.ms ?? 0) < 500
                 return box(wets ? .wet : .inter,storm ? "Storm. Slicks can't cope." : "Heavy rain. Slicks can't cope.",least:2)
             }
+            if phase == 0 {
+                // It is drying, so inters only pay if they win the stop back within a few laps.
+                if let gain = faster(.inter,than:.slick,r), gain.ms*min(Int(r.total-r.lap),5) >= cost(r) {
+                    return box(.inter,Self.describe(gain,on:.inter),least:3)
+                }
+                return RainCall(.right,.stayOut,"Stay out. Track is drying.",off ?? "Slicks are coming back.")
+            }
+            let owed = plan.owed(r)
+            if owed != nil, plan.needsChange(r), r.total-r.lap <= 2 { return box(.inter,"We still have to change tires.",least:1) }
             // Under caution a stop is cheap and the lap times say nothing.
             if live { return box(.inter,"Rain on track, and a stop costs less now.",least:3) }
-            if phase > 0, let dryIn, dryIn <= 5, passes(r,slow:slow,dryIn:dryIn,plan:plan) {
+            if let dryIn, dryIn <= 5, passes(r,slow:slow,dryIn:dryIn,plan:plan) {
                 return RainCall(.early,.stayOut,"Stay out. Shower should pass.",
                                 "Dry again within \(dryIn) minutes. Changing twice would cost more than slicks lose.",
-                                say:"Light rain. Stay out, it should pass within \(dryIn) minutes.")
+                                say:"Light rain. Stay out, it should pass within \(dryIn) minutes.",overrides:!worn)
             }
+            if worn { return box(.inter,"These are \(r.wear)% worn and it is raining.",least:3) }
             if let call = quicker(.inter) { return call }
             if let slow, slow >= Self.crossover, let off { return box(.inter,off+" Inters are quicker from about 10%.",least:3) }
-            if phase > 0, slow == nil, inPhase >= 2 { return box(.inter,"Two laps of rain and no clean lap to judge slicks by.",least:3) }
+            if slow == nil, r.lap-max(phaseLap,entries[Int(r.player)].since) >= 2 { return box(.inter,"Two laps of rain and no clean lap to judge slicks by.",least:3) }
             let others = entries.filter { $0.rubber == .inter }.count
             let judge = off ?? "No clean lap in the rain yet."
-            if phase == 0 { return RainCall(.right,.stayOut,"Stay out. Right tires.","The rain has stopped. "+judge) }
             if others > 0 {
                 return RainCall(.watch,.stayOut,"Stay out for now.",
                                 "\(others) car\(others == 1 ? " is" : "s are") on inters. \(judge) Inters pay from about 10%.",
@@ -320,7 +353,7 @@ struct RainPlan {
                 if let call = quicker(other) { return call }
                 if !heavy, !worse, inPhase >= 1 || live { return box(.inter,"The rain has eased. Inters suit light rain better.",least:5) }
             }
-            if Int(r.wear) >= SafetyCarPlan.wornOut {
+            if worn {
                 if let dryIn, dryIn <= 10 {
                     return RainCall(.right,.stayOut,"Stay out. Save these tires.","Worn, but it should dry within \(dryIn) minutes. Stop once, for slicks.")
                 }
@@ -340,9 +373,10 @@ struct RainPlan {
         guard wetLaps < Double(r.total-r.lap) else { return false }
         return max(Double(measured),paced)*wetLaps < Double((plan.owed(r) == nil ? 2 : 1)*cost(r))
     }
+    private static func cheap(_ r: Race) -> Bool { (r.caution == 1 || r.caution == 2) && r.returning == 0 }
     private func cost(_ r: Race) -> Int {
         let green = r.pitLossMS > 0 ? Int(r.pitLossMS) : SafetyCarPlan.typicalLoss
-        return r.caution == 1 || r.caution == 2 ? Int(Double(green)*SafetyCarPlan.cautionShare) : green
+        return Self.cheap(r) ? Int(Double(green)*SafetyCarPlan.cautionShare) : green
     }
 
     private func order(_ r: Race, to wanted: Rubber, why: String, gain: Int?, least: Int, plan: SafetyCarPlan, at time: Double) -> RainCall {
@@ -355,7 +389,9 @@ struct RainPlan {
             }
             rubber = fallback
         }
-        let paysBack = gain.map { $0*after >= cost(r) } ?? (after >= least)
+        // A stop we owe anyway does not need to win its time back.
+        let due = plan.owed(r) != nil && Rubber(r.compound) == .slick
+        let paysBack = due || gain.map { $0*after >= cost(r) } ?? (after >= least)
         guard after >= 1, paysBack else {
             return RainCall(.late,.stayOut,"Stay out.","Too few laps left to win back the stop. "+why)
         }
@@ -390,7 +426,13 @@ struct RainPlan {
 
     // Answers "is it going to rain?" at any time.
     func answer(_ r: Race, current: RainCall?) -> Advice {
-        if let current { return Advice(current.advice.move,current.advice.call,current.advice.reason) }
+        if let current { return current.advice }
+        if r.rain != 0 {
+            let names = ["Light rain now.","Heavy rain now.","Storm now."]
+            let name = names[min(max(Int(r.weather)-LIGHT_RAIN,0),2)]
+            return Advice(.monitor,name+(Self.firstDry(r).map { " Should stop within \($0) minutes." } ?? " No dry spell in the forecast yet."),
+                          "From the game's forecast.")
+        }
         guard let far = Self.points(r).last?.minutes, far > 0 else {
             return Advice(.hold,"No weather forecast yet.","The game has not sent one for this session.")
         }
@@ -431,11 +473,14 @@ struct RainRadio {
         let box = call.map { Self.orders.contains($0.key) } ?? false
         let takeBack = key.map { Self.orders.contains($0) } ?? false
         // The forecast can flicker. An order rests on finished laps, so it waits less.
-        guard time-waiting.since >= (box ? 1 : call == nil ? 6 : 2) else { return nil }
+        guard time-waiting.since >= (box ? 1 : call == nil && !takeBack ? 6 : 2) else { return nil }
         let line: String?
         switch call?.key {
-        case nil: line = key == .likely || key == .hold ? "Rain is no longer expected soon." : nil
-        case .far, .possible: line = nil
+        // The rain went away before the stop was made, so take the order back.
+        case nil, .far, .possible, .likely, .hold:
+            if takeBack { line = "Stay out. The rain has stopped." }
+            else if call == nil { line = key == .likely || key == .hold ? "Rain is no longer expected soon." : nil }
+            else { line = [.likely,.hold].contains(call?.key) ? call?.spoken : nil }
         case .late: line = takeBack ? call?.spoken : nil
         case .right: line = key == nil ? nil : call?.spoken
         default: line = call?.spoken
@@ -445,7 +490,7 @@ struct RainRadio {
             pending = nil
             return nil
         }
-        guard box ? order : clear && time-at >= 8 else { return nil }
+        guard box ? order : clear && (takeBack || time-at >= 8) else { return nil }
         key = call?.key
         at = time
         pending = nil
