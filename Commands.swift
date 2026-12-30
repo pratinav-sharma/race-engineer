@@ -1,5 +1,5 @@
-#if os(iOS)
 import Foundation
+#if os(iOS)
 import AVFoundation
 import Speech
 #endif
@@ -27,7 +27,10 @@ enum RadioIntent: Equatable {
     case strategy(StrategyTopic, String), goal(RaceGoal)
 
     // Whole phrases keep engine commentary and unrelated conversation out.
-    static func parse(_ input: String, requireEngineer: Bool) -> RadioIntent? {
+    static func parse(_ heard: String, requireEngineer: Bool) -> RadioIntent? {
+        // The microphone also hears the spotter, perhaps in the middle of a question.
+        let input = heard.replacingOccurrences(of:#"\b(car (left|right)|still (left|right)|both sides|clear)\b[.,]?"#,
+                                               with:"",options:[.regularExpression,.caseInsensitive])
         var words = input.lowercased().split { !$0.isLetter }.map(String.init)
         if words.first == "hey" { words.removeFirst() }
         let addressed = words.first == "engineer"

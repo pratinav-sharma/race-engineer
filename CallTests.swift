@@ -202,6 +202,10 @@ import FoundationNetworking
         let gone = try AccountAPI.debrief(fake.answer(.loadDebrief(token:player.access)))
         precondition(gone == nil)
 
+        // Choices saved before the spotter existed still load, with it on.
+        let older = try JSONDecoder().decode(PlayerSettings.self,from:Data(#"{"goal":"\#(RaceGoal.attack.rawValue)","quiet":true,"noisyRoom":false,"tactics":true,"useAI":true}"#.utf8))
+        precondition(older == saved.settings && older.spotter)
+
         // Only a real change counts, and signing out lets the next account's choices win.
         let shelf = SettingsShelf(defaults:UserDefaults(suiteName:"apex.tests")!)
         shelf.keep(.init())
