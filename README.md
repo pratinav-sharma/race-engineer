@@ -72,6 +72,17 @@ In a race, Apex says “Car left.” or “Car right.” as a car draws alongsid
 
 Both demos include it: a car on the right about 21 seconds into the 36-second demo, and a pass about 42 seconds into the strategy demo.
 
+## Fuel calls
+
+Apex weighs the tank at each timing line, works out what a clean lap burns and compares it with the laps left.
+
+- **Short:** “Fuel is half a lap short. Lift and coast.” If that isn't enough it says so three laps later, and every lap near the end.
+- **Saving works:** “Fuel is on target. Keep lifting.” Then “Fuel is good now. No more lifting.”, but only once there is enough to go back to your normal pace.
+- **Plenty:** one “Fuel is good to the end. No need to lift.” inside the last five laps of a race of ten or more.
+- **Ask any time:** “How's my fuel?”, “Do I need to save fuel?” or the **Fuel** button. “Why?” gives your burn and the target per lap in kilos. The fuel number on Race turns amber when you are short.
+
+Laps behind a safety car, through the pits, rewound or in different weather are left out, and a lapped car needs fewer laps. Until a lap is measured, answers use the game's own figure and there are no unprompted calls. An unprompted warning needs two clean laps, one if the game's figure also says short, or three if it says you're fine. Quiet mode keeps only the short warnings, and turning off **Proactive tactics** stops them all. The tolerance and wording are starting estimates that need checking in real races. The Mac receiver has no fuel calls.
+
 ## How to use these features in a race
 
 - **Tires** reads current wear. **Tire life** estimates full laps until any wheel reaches 65% wear, a planning threshold only. The estimate needs at least three timing line observations on the same set. Each wheel uses its highest wear rate over the last two or three comparable dry laps. Stale, erratic or flat readings, a pit visit, invalid lap, caution or damage change interrupt estimation. For finish questions Apex counts the current lap in full. It cannot predict a puncture or confirm mandatory stops.

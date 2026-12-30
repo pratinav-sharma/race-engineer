@@ -9,6 +9,9 @@
             ("What’s the gap behind?", .ask(.gaps)), ("tyre wear", .ask(.tyres)),
             ("pit plan", .ask(.plan)), ("E.R.S.", .ask(.battery)),
             ("last lap", .ask(.pace)), ("front wing", .ask(.damage)),
+            ("fuel", .strategy(.fuel,"fuel")), ("How’s my fuel?", .strategy(.fuel,"how s my fuel")),
+            ("Do I need to save fuel?", .strategy(.fuel,"do i need to save fuel")),
+            ("Do we have enough fuel to finish?", .strategy(.fuel,"do we have enough fuel to finish")),
             ("status", .ask(.status)), ("Do I have overtake?", .ask(.overtake)),
             ("overtake mode", .ask(.overtake)), ("Should I overtake?", .strategy(.energy,"should i overtake")), ("let me drive", .quiet),
             ("normal radio", .resume), ("protect position", .goal(.protect)),
@@ -39,7 +42,7 @@
             precondition(RadioIntent.parse(phrase,requireEngineer:true) == nil)
             precondition(RadioIntent.parse("Hey Engineer, " + phrase + " please",requireEngineer:true) == intent)
         }
-        for phrase in ["", "stop", "time", "the driver behind is approaching", "box box", "safety car", "the safety car is out", "he should push", "the battery is low", "should I order dinner", "he is catching us", "am I catching the bus"] {
+        for phrase in ["", "stop", "time", "the driver behind is approaching", "box box", "safety car", "the safety car is out", "he should push", "the battery is low", "should I order dinner", "he is catching us", "he is low on fuel", "am I catching the bus"] {
             precondition(RadioIntent.parse(phrase,requireEngineer:false) == nil)
         }
         for invalid in [".22","-20","two cars","90.5 seconds","zero","twelve to twenty","21 or 22","4","91","a hundred","twenty more","sixty sixty"] {
