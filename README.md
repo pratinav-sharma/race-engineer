@@ -37,7 +37,7 @@ To sell it for real:
 1. Turn on **Hands-free race radio**, grant permissions and select **Run strategy demo** from the connection page. Six simulated laps run through the real decoder. The longer fourth lap begins about 18 seconds in.
 2. On lap four, wait for the lap call to finish. Say “Undercut”. When Apex asks how many seconds the stop costs, answer “Twenty seconds” within 15 seconds. With **Require “Engineer” first**, prefix both phrases with “Engineer”. You can also open **Strategy**, choose 20 seconds and tap Undercut.
 3. Expect an estimated P8 exit with room on both sides. Try “And the other one?” to compare an overcut. Try “Tire life” or “Can we make it to the end?” The demo is scripted and its result does not depend on your choices.
-4. Open **Demo debrief** after the P5 finish. Look for the position gained on lap four and pace changes between clean laps. Exit demo to receive PS5 data. The rehearsal leaves the saved live report intact.
+4. Open **Demo debrief** after the P5 finish. Look for the engineer's scorecard, the places gained after the lap-four stop and pace changes between clean laps. Exit demo to receive PS5 data. The rehearsal leaves the saved live report intact.
 
 ## The engineer's scorecard
 
