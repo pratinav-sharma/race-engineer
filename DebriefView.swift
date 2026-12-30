@@ -121,7 +121,10 @@ struct EngineerScore: View {
                 }.fixedSize(horizontal:false,vertical:true)
                 Spacer(minLength:0)
                 if let places {
-                    Text(signed(places)).font(.display(28)).foregroundColor(counted ? tint(places) : Palette.muted)
+                    // Grows with the words beside it, unlike the fixed race displays.
+                    Text(signed(places)).font(.custom(Font.Heavy.extra.rawValue,size:28,relativeTo:.body).monospacedDigit())
+                        .foregroundColor(counted ? tint(places) : Palette.muted)
+                        .fixedSize().padding(.vertical,-6)
                 }
             }
         }.accessibilityElement(children:.combine)
