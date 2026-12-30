@@ -113,6 +113,9 @@ final class Radio: ObservableObject {
     private var rainRadio = RainRadio()
     @Published private(set) var rainCall: RainCall?
     private var meter = PitLossMeter()
+    private var racePlanner = RacePlan()
+    private var planRadio = PlanRadio()
+    @Published private(set) var racePlan: RacePlan.Choice?
     private var manualLoss = false
     // The answer prepared for a safety car while the race is still green.
     @Published private(set) var safetyCarPlan: Advice?
@@ -321,6 +324,7 @@ final class Radio: ObservableObject {
         snapshot.weather = rain.call(race,plan:safety,lapsLeft:snapshot.forecast?.lapsLeft,at:time)
         snapshot.rainAnswer = rain.answer(race,current:snapshot.weather)
         snapshot.safetyCar = rain.underCaution(race,plan:safety,lapsLeft:snapshot.forecast?.lapsLeft,at:time) ?? safety.advice(race,at:time)
+        snapshot.racePlan = racePlanner.current(race).map { $0.advice(at:Int(race.lap)) }
         snapshot.frontTrend = trends.ahead
         snapshot.rearTrend = trends.behind
         return snapshot
@@ -474,6 +478,12 @@ final class Radio: ObservableObject {
             report(call,for:answered,topic:.rivalStop,usedAI:false)
             return
         }
+        if tacticalCalls, current.weather?.overridesStop != true, let call = planRadio.next(racePlanner.current(race),race:race,clear:clear && time >= strategyAfter && !current.caution &&
+                                                    standing == nil,quiet:quiet) {
+            watch.acknowledged(at:time)
+            report(call,for:current,topic:.racePlan,usedAI:false)
+            return
+        }
         let fuelClear = clear && time >= strategyAfter && standing == nil
         if tacticalCalls, let call = fuel.next(race,at:time,clear:fuelClear,quiet:quiet) {
             watch.acknowledged(at:time)
@@ -617,6 +627,9 @@ final class Radio: ObservableObject {
         rainRadio = RainRadio()
         rainCall = nil
         meter = PitLossMeter()
+        // Coming back to the same race keeps the wear measured so far.
+        if simulated || demo { racePlanner = RacePlan(); planRadio = PlanRadio() }
+        racePlan = nil
         fuel = FuelWatch()
         manualLoss = false
         stint = Stint()
@@ -694,6 +707,7 @@ final class Radio: ObservableObject {
         pitStrategy = PitStrategy()
         pitAssessment = nil
         pitLoss = 0
+        racePlan = nil
         safetyCarPlan = nil
         rainCall = nil
         stint = Stint()
@@ -771,6 +785,10 @@ final class Radio: ObservableObject {
         rivals.observe(race,packet:packet,event:event,at:time)
         rain.observe(race,packet:packet,at:time)
         if let entry = rivals.pitEntry { safety.pitEntry = entry }
+        racePlanner.observe(race,packet:packet,needsChange:safety.needsChange(race),from:safety.boxLap(race),at:time)
+        racePlanner.apply(to:&race)
+        let planned = racePlanner.current(race)
+        if racePlan != planned { racePlan = planned }
         if Int(race.pitLossMS)/1000 != pitLoss { pitLoss = Int(race.pitLossMS)/1000 }
         if event == CANCEL_CALL || event == FULL_SC || event == VIRTUAL_SC || event == RED_FLAG {
             gapHistory = GapHistory()

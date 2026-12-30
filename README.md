@@ -9,7 +9,7 @@ Use one of the two paths below. The phone runs independently after installation.
 The first launch asks which device you play on and shows the exact settings to enter. It moves on by itself when the game sends data. Later launches go straight to **Ready to race**, and the setup page returns if your iPhone's address has changed.
 
 - **Race** shows one large call and its reason. Solid red means act now. Turn the phone sideways to prop it by the TV.
-- **Strategy** has the pit plan, rejoin estimate, undercut and overcut, race goal, **Advise me** and tactics settings.
+- **Strategy** has our race plan, the pit plan, rejoin estimate, undercut and overcut, race goal, **Advise me** and tactics settings.
 - **Radio** has the question buttons, recent calls, hands-free, mute and voice settings.
 - **Debrief** has the position chart and lap list.
 - Tap the connection label at the top of Race for the address, demos, **Restart**, **Record** and **Set up a device**.
@@ -48,6 +48,14 @@ Apex prepares a decision every lap and says it with the alert: “Safety car. Bo
 - **Tires** come from the sets the game says you have left. Apex picks the fastest rated to the finish and a different compound if you have used only one.
 - **Pit loss** is measured from any car’s green-flag stop: in-lap plus out-lap minus two of its normal laps. It is remembered for each track. Your own spoken or selected figure takes priority. Until a stop is measured, Apex assumes 22 seconds.
 - **Limits.** A stop under caution is assumed to cost 60% of a green one. That figure is an estimate and needs checking in real races. Rejoin positions assume nobody else stops. There is no call in the wet. Turning off **Proactive tactics** leaves only the plain alert, and the Mac receiver always gives the plain alert.
+
+## Our race plan
+
+From lap three Apex works out its own plan and says it once: “One stop. Hards on lap 14.” Ask “One stop or two?” or “How many stops?” any time, and “Why?” for the time gained over the alternative. **Strategy** draws both side by side. Apex speaks again only when the stop count, tires or lap really change, and waits to see an odd lap twice unless a stop is close.
+
+- **How it decides.** It tries every lap for no more stops, one or two, with the sets the game says are left. It uses your own wear per lap, each set’s pace against the fitted one as the game reports it, and the measured pit loss. Tires you have not driven yet are scaled from yours by the laps the game rates them for. Your clean laps adjust how much wear costs you.
+- **Everything follows it.** The pit plan, lap calls, safety car call and rival calls use this lap and tire in place of the game’s. If the two differ by more than a lap, “Why?” says what the game suggests. The game’s plan is used until ours is ready and whenever ours is not available: in the wet, under a red flag, or if no combination reaches the finish.
+- **Limits.** Stints end by 70% wear, or 85% if nothing else works. A further stop has to win three seconds to be chosen, because traffic is not simulated. Two dry compounds are required except in sprints and very short races where the game plans no stop, or once you have run intermediates or wets. The time lost to wear (about 0.6 seconds a lap at 30%, 1.4 at 50%) the direction of the game’s tire pace figure and spotting a sprint from the weekend list are starting estimates that need checking against a recorded race. The Mac receiver still uses the game’s plan.
 
 ## Rival pit calls
 

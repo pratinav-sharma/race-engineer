@@ -7,6 +7,15 @@ struct PitAssessment: Equatable {
     let undercutReason, overcutReason, trafficReason: String
 }
 
+extension Race {
+    // Our plan runs to the finish on this set, past the usual 65% planning point if need be.
+    var staysOut: Bool { ownPlan != 0 && ownStops == 0 && ownWorn == 0 }
+    // Tires for the next stop in our own plan, ready to follow "box this lap".
+    var planTires: String {
+        ownPlan == 0 ? "" : ownCompound == 16 ? " for softs" : ownCompound == 17 ? " for mediums" : ownCompound == 18 ? " for hards" : ""
+    }
+}
+
 struct PitStrategy {
     // Crossing the timing line briefly puts the car ahead on the next lap.
     // Keep the slot through that split, but only compare matching lap numbers.
@@ -90,6 +99,9 @@ struct PitStrategy {
         guard Self.green(r,time) else { return nil }
         let planned = windowOK(&r,time) != 0
         let when = r.ideal == r.lap ? "this lap" : r.ideal == r.lap+1 ? "next lap" : "lap \(r.ideal)"
+        // Our own race plan has already weighed wear against the finish.
+        let own = r.ownPlan != 0, source = own ? "Our plan" : "Game plan"
+        let tires = own ? r.planTires : ""
         let gameRank = planned && (r.pos...Int32(MAX_CARS)).contains(r.rejoin) ? "Game estimates P\(r.rejoin) for its planned stop." : ""
         let projection = (r.pos...Int32(MAX_CARS)).contains(r.trafficPosition) && (5000...90000).contains(r.pitLossMS)
         let traffic: Traffic
@@ -124,20 +136,24 @@ struct PitStrategy {
                 undercutReason:under.reason,overcutReason:over.reason,trafficReason:rejoin.reason)
         }
         guard planned else {
+            if own, r.ownStops == 0 {
+                let done = Response("No more stops planned.","Our plan reaches the finish on these tires.")
+                return result(done,done,done)
+            }
             let missing = Response("What lap does the game suggest?","No confirmed game window for a strategy change.")
             return result(missing,missing,missing)
         }
 
         let plan: Response
         let toStop = Int(r.ideal-r.lap)+1 // Include the remaining fraction of this lap conservatively.
-        if let lapsLeft, lapsLeft < toStop {
+        if !own, let lapsLeft, lapsLeft < toStop {
             plan = Response("Review the stop. Wear target may come first.",
                             "Game plan \(when). Estimated \(lapsLeft) full laps to 65% wear. Current lap counted in full.")
         } else if traffic == .close && r.ideal == r.lap {
-            plan = Response("Planned stop this lap. Expect traffic.",
+            plan = Response("Planned stop this lap\(tires). Expect traffic.",
                             "A projected neighbor is within two seconds. \(rejoin.reason)")
         } else {
-            plan = Response("Planned stop \(when).", "Game plan. \(gameRank.isEmpty ? "No game rejoin estimate." : gameRank)")
+            plan = Response("Planned stop \(when)\(tires).", [source+".",gameRank.isEmpty && !own ? "No game rejoin estimate." : gameRank].filter { !$0.isEmpty }.joined(separator:" "))
         }
         func uncertain(_ call: String, _ reason: String) -> PitAssessment {
             let answer = Response(call,reason)
@@ -151,7 +167,7 @@ struct PitStrategy {
             return uncertain("Outside our close battle range.","Gap \(Self.seconds(r.gap))s. We only screen rivals within two seconds.")
         }
         guard r.ideal <= r.lap+1 else {
-            return uncertain("Reassess near the pit window.","Game target \(when). Current gaps may change before then.")
+            return uncertain("Reassess near the pit window.","\(source) is \(when). Current gaps may change before then.")
         }
         guard fresh(&r,10,time) != 0, max(r.leftWing,r.rightWing) < 10 else {
             return uncertain("Check the wing first.","Need fresh damage readings and under 10% front wing damage.")
@@ -182,7 +198,7 @@ struct PitStrategy {
         }
         let over: Response
         if r.latest <= r.lap || r.latest >= r.total || r.lap+1 >= r.total {
-            over = Response("No confirmed room to extend.","Need a valid game window covering a stop next lap.")
+            over = Response("No confirmed room to extend.","Need a valid pit window covering a stop next lap.")
         } else if lapsLeft < 2 {
             over = Response("Too little tire margin to extend.","Covering this lap and the next could take us above 65% wear.")
         } else if !gaining {

@@ -87,6 +87,8 @@ struct SafetyCarPlan {
     }
     private var green: Green?
     private var used = [Int32:Set<Int32>]() // Compounds run, by the stops made before them.
+    private var watching: (session: UInt64, driver: Int32)?
+    private var unseen = false // Joined after a stop, so earlier tires are unknown.
     var pitEntry: Float? // Metres into the lap, once a car has been seen turning in.
 
     static func dry(_ compound: Int32) -> Bool { (16...18).contains(compound) }
@@ -100,7 +102,8 @@ struct SafetyCarPlan {
 
     mutating func observe(_ state: Race, lapsLeft: Int?, at time: Double) {
         var r = state
-        if let old = green, old.session != r.uid || old.driver != r.player { self = SafetyCarPlan() }
+        if let old = watching, old.session != r.uid || old.driver != r.player { self = SafetyCarPlan() }
+        if watching == nil { watching = (r.uid,r.player); unseen = r.stops > 0 }
         // A flashback undoes later stints but not the ones already run.
         if let old = green {
             // A red flag allows new tires without a stop being counted. Nothing is owed after that.
@@ -123,7 +126,7 @@ struct SafetyCarPlan {
     }
 
     // Dry races normally need two compounds.
-    func needsChange(_ r: Race) -> Bool { compounds(r).count == 1 }
+    func needsChange(_ r: Race) -> Bool { !unseen && compounds(r).count == 1 }
     private func compounds(_ r: Race) -> Set<Int32> {
         var all = used.values.reduce(into:Set<Int32>()) { $0.formUnion($1) }
         if Self.dry(r.compound) { all.insert(r.compound) }
@@ -134,6 +137,7 @@ struct SafetyCarPlan {
     // The planned stop, including one whose lap has gone by without it. The game
     // drops its target then, but the stop is still to come.
     func owed(_ r: Race) -> Int? {
+        if r.ownPlan != 0, r.ownStops == 0 { return nil } // Our plan has dropped it.
         if let next = Self.target(r) { return next }
         guard let green, green.session == r.uid, green.driver == r.player, green.stops == r.stops,
               let missed = green.planned, r.lap < r.total, r.lap > missed || r.blocked != 0 else { return nil }
@@ -149,14 +153,19 @@ struct SafetyCarPlan {
         var sets = all.filter { $0.available != 0 && $0.fitted == 0 && Self.dry($0.compound) && $0.life > 0 }
         // Change compound if only one has been used.
         let compounds = compounds(r)
-        if compounds.count == 1 {
+        let agreed = r.ownPlan != 0 ? sets.filter { $0.compound == r.ownCompound }.max(by: { $0.life < $1.life }) : nil
+        if needsChange(r) {
             let other = sets.filter { !compounds.contains($0.compound) }
             if !other.isEmpty { sets = other }
         }
+        // Name the race plan's tires, so every call agrees on the next set.
+        // Close to its lap, the plan has already checked the set against our own wear.
+        let near = r.ownStops > 0 && Int(r.ideal)-Int(r.lap) <= Self.nearWindow
+        if let agreed, agreed.life >= laps || near { return (true,agreed.compound,agreed.life >= laps) }
         if let best = sets.filter({ $0.life >= laps }).min(by: { $0.compound < $1.compound }) {
             return (true,best.compound,true)
         }
-        return (true,sets.max(by: { $0.life < $1.life })?.compound,false)
+        return (true,(agreed ?? sets.max(by: { $0.life < $1.life }))?.compound,false)
     }
 
     // The next lap whose pit entry can still be made after hearing the call.
@@ -234,7 +243,7 @@ struct SafetyCarPlan {
             return stay("Too early. The planned stop is lap \(planned) and no spare set is confirmed to reach the finish.")
         }
         // One lap short is within the error of the forecast, and caution laps are gentle.
-        if worn || known?.lastLap.map({ $0 < Int(r.total)-1 }) == true {
+        if !r.staysOut && (worn || known?.lastLap.map({ $0 < Int(r.total)-1 }) == true) {
             return box("These tires are not expected to reach the finish.")
         }
         // A bonus stop must cost nothing. The virtual version ends too soon to rely on.

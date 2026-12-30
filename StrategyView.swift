@@ -16,6 +16,9 @@ struct StrategyView: View {
             } else {
                 stopPanel
                 if !b.forecast.isEmpty { WeatherPanel(board:b,call:radio.rainCall) { radio.askStrategy(.rain) } }
+                if radio.rainCall?.overridesStop != true, let plan = radio.racePlan {
+                    RacePlanPanel(plan:plan,lap:b.lapNumber) { radio.askStrategy(.racePlan) }
+                }
                 if let pit = radio.pitAssessment {
                     rejoinPanel(pit)
                     if radio.rainCall?.overridesStop != true { comparisonPanel(pit) }

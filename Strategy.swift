@@ -5,7 +5,7 @@ enum RaceGoal: String, CaseIterable, Codable {
 }
 
 enum StrategyTopic: String {
-    case battle, energy, stop, traffic, undercut, overcut, tires, finish, wing, explain, trendAhead, trendBehind, safetyCar, rivals, rivalStop, fuel, rain
+    case battle, energy, stop, traffic, undercut, overcut, tires, finish, wing, explain, trendAhead, trendBehind, safetyCar, rivals, rivalStop, fuel, racePlan, rain
 }
 
 struct Advice: Equatable {
@@ -64,6 +64,9 @@ struct RaceSituation {
     var safetyCar: Advice? // The live call under caution, or the prepared one while green.
     var weather: RainCall? // Set while rain, or wet weather tires, affect the race.
     var rainAnswer: Advice? // The reply to "is it going to rain?"
+    var racePlan: Advice? // Our own stop count, laps and tires.
+    var noMoreStops = false, staysOut = false
+    var ownPlan = false // The planned lap comes from it.
     var frontCar: Int32 = 0, rearCar: Int32 = 0
     var frontTrend: GapChange?, rearTrend: GapChange?
     var caution = false, rain = false, inPit = false
@@ -92,6 +95,9 @@ struct RaceSituation {
             s.wear = Int(r.wear)
         }
         if windowOK(&r,time) != 0 { s.planned = Int(r.ideal) }
+        s.ownPlan = r.ownPlan != 0
+        s.noMoreStops = s.ownPlan && r.ownStops == 0
+        s.staysOut = r.staysOut
         return s
     }
 
@@ -144,6 +150,11 @@ struct RaceSituation {
             return [Advice(.hold, inPit ? "In the pits. Reassess on exit." : "Wait for green.",
                            "Race strategy is paused until normal racing resumes.")]
         }
+        if topic == .racePlan {
+            if let weather, weather.overridesStop { return [weather.advice] }
+            return [racePlan ?? Advice(.hold,"No race plan yet."+(planned.map { " The game says lap \($0)." } ?? ""),
+                                       rain ? "The plan is for dry races." : "Needs two clean laps to measure your tire wear.")]
+        }
         if topic == .rivalStop {
             return [rivalStop ?? Advice(.hold,"No recent rival stop.","Nobody near us has pitted in the last few seconds.")]
         }
@@ -179,13 +190,13 @@ struct RaceSituation {
             }
             if let planned {
                 let when = planned == lap ? "this lap" : planned == lap+1 ? "next lap" : "lap \(planned)"
-                return [Advice(.plan,"Planned stop \(when).","Game plan only. Traffic and pit loss have not been simulated.")]
+                return [Advice(.plan,"Planned stop \(when).",(ownPlan ? "Our plan." : "Game plan only.")+" Traffic and pit loss have not been simulated.")]
             }
             return [Advice(.clarify,"What lap does the game suggest?","No valid stop window. Check the in-game plan.")]
         }
         if topic == .tires || topic == .finish {
             if let forecast {
-                let call = topic == .finish ? forecast.finishCall(remaining:total-lap+1) : forecast.call
+                let call = topic == .finish && staysOut ? "Yes. Our plan runs to the finish on these tires." : topic == .finish ? forecast.finishCall(remaining:total-lap+1) : forecast.call
                 return [Advice(.monitor,call,forecast.reason)]
             }
             guard let wear else { return [Advice(.clarify,"What’s the highest wear on your dash?","No fresh tire data.")] }
@@ -212,7 +223,7 @@ struct RaceSituation {
             return [Advice(.defend,"Keep battery for defense.","Car behind is \(gap(behind))s back. ERS about \(charge)%.")]
         }
         if planned == lap, weather?.overridesStop != true {
-            return [Advice(.plan,"Planned stop this lap.","Follow the game plan. No independent pit simulation.")]
+            return [Advice(.plan,"Planned stop this lap.",ownPlan ? "Our race plan." : "Follow the game plan. No independent pit simulation.")]
         }
         if protecting && (goal == .protect || position == 1 || (behind ?? 0) < 2500) {
             return [Advice(.protect,position <= 3 ? "Protect the podium." : "Hold position for now.",

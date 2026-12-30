@@ -95,7 +95,7 @@ struct CallTracker {
         if let weather, weather.advice.move == .box { return RaceCall(weather.advice) }
         if let advice, RaceCall(advice).kind == .box { return RaceCall(advice) }
         let dryPlan = weather?.overridesStop != true
-        if dryPlan, b.racing, b.stopLap > 0, b.stopLap == b.lapNumber { return stop(pit) }
+        if dryPlan, b.racing, b.stopLap > 0, b.stopLap == b.lapNumber { return stop(pit,b) }
         if let advice { return RaceCall(advice) }
         if max(b.wingLeft,b.wingRight) >= 10 {
             return RaceCall(.damage,"Damage","Front wing damage","Left \(b.wingLeft)%, right \(b.wingRight)%.")
@@ -156,16 +156,18 @@ struct CallTracker {
         RaceCall(.rain,call.key == .drying ? "Drying" : "Rain",call.advice.call,call.advice.reason)
     }
 
-    private func stop(_ pit: PitAssessment?) -> RaceCall {
+    private func stop(_ pit: PitAssessment?, _ b: Board) -> RaceCall {
         guard let pit else {
-            return RaceCall(.box,"Pit","Box this lap","Follow the game plan. No independent pit simulation.")
+            return RaceCall(.box,"Pit","Box this lap"+b.planTires,b.ownPlan ? "Our race plan." : "Follow the game plan. No independent pit simulation.")
         }
         if pit.call.hasPrefix("Review") { return RaceCall(.tires,"Tires",pit.call,pit.reason) }
         let traffic = pit.call.hasSuffix("Expect traffic.") ? "Expect traffic. " : ""
-        return RaceCall(.box,"Pit","Box this lap",traffic+pit.reason)
+        return RaceCall(.box,"Pit","Box this lap"+b.planTires,traffic+pit.reason)
     }
 
     private func tires(_ b: Board, _ forecast: TireForecast?) -> RaceCall? {
+        // Our plan has already allowed for this wear.
+        if b.staysOut, (b.wear?.max() ?? 0) < 70 { return nil }
         if let forecast {
             let remaining = b.total-b.lapNumber+1
             guard forecast.reached || (forecast.lapsLeft <= 2 && forecast.lapsLeft < remaining) else { return nil }
@@ -181,7 +183,7 @@ struct CallTracker {
         }
         if b.stopLap > b.lapNumber {
             let when = b.stopLap == b.lapNumber+1 ? "next lap" : "lap \(b.stopLap)"
-            return RaceCall(.hold,"Pit plan","Planned stop \(when)","Game plan. Ask any time for a strategy call.")
+            return RaceCall(.hold,"Pit plan","Planned stop \(when)\(b.planTires)",(b.ownPlan ? "Our" : "Game")+" plan. Ask any time for a strategy call.")
         }
         guard tactics else {
             return RaceCall(.hold,"Live","Ask for a call","Proactive tactics are off.")

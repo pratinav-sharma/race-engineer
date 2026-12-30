@@ -43,6 +43,7 @@ struct RadioView: View {
                         Button(q.title) { radio.answer(q.rawValue,urgent:true) }.buttonStyle(QuietButton(fill:true))
                     }
                     Button("Tire life") { radio.askStrategy(.tires) }.buttonStyle(QuietButton(fill:true))
+                    Button("Race plan") { radio.askStrategy(.racePlan) }.buttonStyle(QuietButton(fill:true))
                     Button("Fuel") { radio.askStrategy(.fuel) }.buttonStyle(QuietButton(fill:true))
                     Button("Safety car") { radio.askStrategy(.safetyCar) }.buttonStyle(QuietButton(fill:true))
                     Button("Rain") { radio.askStrategy(.rain) }.buttonStyle(QuietButton(fill:true))
@@ -80,6 +81,7 @@ struct RadioView: View {
                         Text("“What if there’s a safety car?” or “What tires is he on?”")
                         Text("“Is it going to rain?” or “Should we go to inters?”")
                         Text("“Tire life” or “Can we make it to the end?”")
+                        Text("“One stop or two?” for our race plan")
                         Text("“How’s my fuel?” or “Do I need to save fuel?”")
                         Text("“Pit loss twenty seconds” then “Undercut”")
                         Text("“Protect position” or “Reset strategy”")
