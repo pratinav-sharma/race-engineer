@@ -55,6 +55,7 @@ struct Debrief: Codable, Equatable {
         var won = [Int](), lost = [Int]() // Car slots passed and lost to.
         var state = State.open
         var why: String? // Reason for no score.
+        var at: Double?, done: Double? // Laps into the race when it was made and scored.
     }
     var calls: [Call]? // Missing from debriefs saved before calls were scored.
 

@@ -4,7 +4,7 @@ import Foundation
 struct Track {
     var r = Race(), score = CallScore(), time = 100.0
     var order: [Int32] = [1,2,0,3,4], stops = [Int32](repeating:0,count:5)
-    var lane = Set<Int32>(), gone = Set<Int32>(), gap: Int32 = 3000
+    var lane = Set<Int32>(), gone = Set<Int32>(), gap: Int32 = 3000, penalties: Int32 = 0
 
     init() {
         r.uid = 9; r.race = 1; r.active = 1; r.player = 0; r.total = 20; r.lap = 5
@@ -23,7 +23,7 @@ struct Track {
             let cars = raw.bindMemory(to:Car.self)
             for (i,slot) in state.order.enumerated() {
                 cars[Int(slot)] = Car(position:Int32(i+1),lap:state.r.lap,pit:state.lane.contains(slot) ? 1 : 0,stops:state.stops[Int(slot)],
-                    active:state.gone.contains(slot) ? 0 : 1,gap:state.gap,lastMS:0,compound:17,age:3,penalties:0,distance:0)
+                    active:state.gone.contains(slot) ? 0 : 1,gap:state.gap,lastMS:0,compound:17,age:3,penalties:state.penalties,distance:0)
             }
         }
         score.observe(r,packet:2,at:time)
@@ -58,7 +58,7 @@ struct Track {
         t.go(8,50); precondition(t.call.state == .open)
         t.go(8,200)
         expect(t.call,true,[2],[])
-        precondition(t.call.outcome == "You boxed, gained 1 place.")
+        precondition(t.call.outcome(live:true) == "You boxed, gained 1 place.")
         // Later passes belong to the driver.
         t.order = [0,1,2,3,4]; t.go(9); t.flag()
         expect(t.call,true,[2],[])
@@ -73,7 +73,7 @@ struct Track {
         precondition(t.call.followed == false && t.call.state == .open)
         t.go(12); t.stop(0,to:[1,2,4,3,0]); t.go(13,300)
         expect(t.call,false,[],[3]) // Only the car that did stop is compared.
-        precondition(t.call.outcome == "You stayed out, lost 1 place.")
+        precondition(t.call.outcome(live:true) == "You stayed out, lost 1 place.")
         var d = Debrief(); d.calls = t.score.calls
         precondition(d.engineer == nil)
     }
@@ -97,7 +97,7 @@ struct Track {
         precondition(t.score.calls.count == 1 && t.call.move == "stayOut")
         t.stop(0,to:[1,2,3,4,0]); t.flag()
         expect(t.call,false,[],[3,4])
-        precondition(t.call.outcome == "You boxed, lost 2 places.")
+        precondition(t.call.outcome(live:true) == "You boxed, lost 2 places.")
     }
 
     // Rivals that stopped earlier are only on paper behind us.
@@ -129,9 +129,9 @@ struct Track {
         t.r.resultStatus = 2; t.r.active = 1; t.say(.attack)
         precondition(t.score.calls.count == 1)
         t = Track(); t.say(.box); t.flag(7)
-        precondition(t.call.state == .void && t.call.outcome == "Your race ended early, so no score.")
+        precondition(t.call.state == .void && t.call.outcome(live:true) == "Your race ended early, so no score.")
         t = Track(); t.say(.box); t.stop(0,to:[1,2,3,4,0]); t.r.red = 1; t.send()
-        precondition(t.call.outcome == "You boxed. A red flag reset the race, so no score.")
+        precondition(t.call.outcome(live:true) == "You boxed. A red flag reset the race, so no score.")
     }
 
     static func flashback() {
@@ -186,7 +186,42 @@ struct Track {
         t.say(.box); precondition(t.call.id == 5)
     }
 
+    static func review() {
+        // A renewed order moves the deadline to its own lap.
+        var t = Track()
+        t.say(.box,"Planned stop this lap."); t.go(6,4900); t.say(.box,"Car behind has pitted. Box next lap.")
+        t.go(7); precondition(t.score.calls.count == 1 && t.call.followed == nil)
+        t.stop(0,to:[1,2,3,4,0]); precondition(t.call.followed == true)
+        // Stay out, repeated under a safety car, lasts until green.
+        t = Track(); t.say(.stayOut); t.r.caution = 1; t.go(6); t.say(.stayOut)
+        t.go(8); precondition(t.call.followed == nil)
+        t.r.caution = 0; t.send(); precondition(t.call.followed == true)
+        // An ignored box call keeps its cost when the safety car comes in.
+        t = Track(); t.r.caution = 1; t.send(); t.say(.box)
+        t.stop(3,to:[1,2,0,4,3]); t.go(6); t.say(.stayOut); t.r.caution = 0; t.send()
+        precondition(t.score.calls.count == 2 && t.score.calls[0].followed == false)
+        t.go(10); t.stop(0,to:[1,2,4,3,0]); t.go(11,200)
+        expect(t.score.calls[0],false,[],[3])
+        // Taken back on the same lap, the stops made meanwhile belong to the new call.
+        t = Track(); t.r.caution = 1; t.send(); t.say(.box); t.stop(3,to:[1,2,0,4,3]); t.say(.stayOut)
+        t.r.caution = 0; t.send(); t.go(10); t.stop(0,to:[1,2,4,3,0]); t.go(11,200)
+        precondition(t.score.calls.count == 1)
+        expect(t.call,true,[],[3])
+        // A drive-through is not a stop.
+        t = Track(); t.say(.stayOut)
+        t.penalties = 1; t.lane = [2]; t.send(); t.penalties = 0; t.send()
+        t.lane = []; t.order = [1,0,3,4,2]; t.go(7); t.go(8)
+        expect(t.call,true,[],[])
+        // A flashback after a restart still takes calls back.
+        let made = Debrief.Call(id:0,lap:8,about:"stop",move:"box",text:"Box.",followed:true,won:[3],state:.scored,at:7.5,done:9.5)
+        t = Track(); t.go(9,2000); t.score = CallScore(); t.score.observe(t.r,packet:2,at:t.time,saved:[made])
+        precondition(t.score.calls[0].state == .void && t.score.calls[0].won.isEmpty)
+        t.go(7); precondition(t.score.calls.isEmpty)
+        precondition(Debrief.Call(id:0,lap:8,about:"stop",move:"box",text:"Box.").outcome(live:false) == "No result, because the race data stopped.")
+    }
+
     static func main() throws {
+        review()
         undercut(); ignored(); safetyCar(); outOfStep(); flagRules(); flashback(); battles()
         try saving()
         print("Call score tests passed: followed, ignored, out of step, flashbacks, flag and saved races.")

@@ -126,7 +126,7 @@ struct Dashboard: View {
         case .race: RaceView(radio:radio,open:select,connect:{ show(.connection) })
         case .strategy: StrategyView(radio:radio)
         case .radio: RadioView(radio:radio)
-        case .debrief: DebriefView(report:radio.report,demo:radio.demo,synced:account.signedIn,
+        case .debrief: DebriefView(report:radio.report,demo:radio.demo,synced:account.signedIn,live:radio.board.connected,
                                     free:free,prices:pass.prices,offer:{ show(.offer) })
         }
     }

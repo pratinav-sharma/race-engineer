@@ -19,7 +19,8 @@ struct CallScore {
     }
     private struct Entry {
         var call: Debrief.Call
-        let at: Double, stops: Int32, caution: Bool
+        let at: Double, stops: Int32
+        var caution: Bool, target: Int // The lap to stop on, for a box call.
         var rivals: [Rival]
         var decided: (at: Double, boxed: Bool)?
         var used: Double? // First time the battery went to overtake.
@@ -66,11 +67,27 @@ struct CallScore {
               // Passing a car in the pit lane says nothing about the push.
               advice.move != .attack || topic != StrategyTopic.rivalStop.rawValue else { return }
         let pit = advice.move == .box || advice.move == .stayOut
+        let now = Self.progress(r), target = Int(r.lap) + (advice.call.contains("next lap") ? 1 : 0)
+        var carried = [Rival]()
         if pit {
-            // A changed mind replaces the last pit call. Repeating it does not count twice.
             if let open = entries.firstIndex(where: { $0.pit && $0.decided == nil && $0.closed == nil }) {
-                if entries[open].call.move == advice.move.rawValue { return }
-                entries.remove(at:open)
+                // Repeating a call renews it. It does not count twice.
+                if entries[open].call.move == advice.move.rawValue {
+                    entries[open].target = target
+                    entries[open].caution = r.caution != 0
+                    return
+                }
+                let old = entries[open], boxing = old.call.move == Advice.Move.box.rawValue
+                let stopped = old.rivals.filter { $0.pitted != nil }
+                if boxing ? Int(r.lap) > old.target : !stopped.isEmpty {
+                    // The pit entry went by, or staying out already set us apart. That call stands.
+                    entries[open].decided = (now,false)
+                    entries[open].call.followed = !boxing
+                } else {
+                    // A changed mind replaces it, along with the stops made since.
+                    entries.remove(at:open)
+                    carried = stopped
+                }
             }
         } else if entries.contains(where: { $0.call.move == advice.move.rawValue && $0.closed == nil }) { return }
 
@@ -82,6 +99,7 @@ struct CallScore {
             guard car.active != 0, car.position > 0, car.position != r.pos else { continue }
             if !pit && (car.pit != 0 || slot != (advice.move == .attack ? r.aheadCar : r.behindCar)-1) { continue }
             let extra = Int(free[Int(slot)]-r.stops)
+            if let old = carried.first(where: { $0.slot == slot }) { rivals.append(old); continue }
             var behind = car.position > r.pos
             if pit && extra != 0 {
                 // One car still owes a stop, so compare them as if it had paid.
@@ -91,9 +109,9 @@ struct CallScore {
             rivals.append(Rival(slot:slot,stops:free[Int(slot)],behind:behind))
         }
         guard pit || !rivals.isEmpty else { return }
-        let call = Debrief.Call(id:next,lap:Int(r.lap),about:topic,move:advice.move.rawValue,text:advice.call)
+        let call = Debrief.Call(id:next,lap:Int(r.lap),about:topic,move:advice.move.rawValue,text:advice.call,at:now)
         next += 1
-        entries.append(Entry(call:call,at:Self.progress(r),stops:r.stops,caution:r.caution != 0,rivals:rivals))
+        entries.append(Entry(call:call,at:now,stops:r.stops,caution:r.caution != 0,target:target,rivals:rivals))
     }
 
     // Call with every packet. `saved` brings back this race's calls after a restart.
@@ -119,7 +137,8 @@ struct CallScore {
         let cars = (0..<Int32(MAX_CARS)).map { carAt(&r,$0) }
         for slot in cars.indices where cars[slot].pit == 0 { free[slot] = cars[slot].stops }
         let now = Self.progress(r)
-        if !ended && now < last-0.02 { rewind(to:now) }
+        // Without a last point, the app has restarted and a flashback may have been missed.
+        if !ended && (now < last-0.02 || last == 0) { rewind(to:now) }
         last = now
         for i in entries.indices where entries[i].closed == nil {
             update(&entries[i],r,cars,now,ended:ended,battery:fresh(&r,7,time) != 0)
@@ -132,11 +151,20 @@ struct CallScore {
     // A flashback takes back everything after the point it returns to.
     private mutating func rewind(to now: Double) {
         entries.removeAll { $0.at > now }
+        earlier.removeAll { $0.at.map { $0 > now } ?? false }
+        // The working behind these is gone, so one that needs judging again can't be.
+        for i in earlier.indices where earlier[i].state == .scored && earlier[i].done.map({ $0 > now }) == true {
+            earlier[i].state = .void
+            earlier[i].why = "A flashback undid the result"
+            earlier[i].won = []
+            earlier[i].lost = []
+        }
         for i in entries.indices {
             if let at = entries[i].closed, at > now {
                 entries[i].closed = nil
                 entries[i].call.state = .open
                 entries[i].call.why = nil
+                entries[i].call.done = nil
                 entries[i].call.won = []
                 entries[i].call.lost = []
             }
@@ -154,7 +182,7 @@ struct CallScore {
     }
 
     private func update(_ e: inout Entry, _ r: Race, _ cars: [Car], _ now: Double, ended: Bool, battery: Bool) {
-        func void(_ why: String) { e.call.state = .void; e.call.why = why; e.closed = now }
+        func void(_ why: String) { e.call.state = .void; e.call.why = why; e.call.done = now; e.closed = now }
         if r.red != 0 { return void("A red flag reset the race") }
         if ended && r.resultStatus != 3 { return void("Your race ended early") }
 
@@ -174,16 +202,23 @@ struct CallScore {
         if e.decided == nil {
             for j in e.rivals.indices where e.rivals[j].pitted == nil {
                 let car = cars[Int(e.rivals[j].slot)]
-                if car.pit != 0 || car.stops > e.rivals[j].stops { e.rivals[j].pitted = now }
+                if car.stops > e.rivals[j].stops { e.rivals[j].pitted = now }
             }
-            // Staying out under caution lasts until green. Any other call has this lap and the next.
+            // Staying out under caution lasts until green. Any other call has a lap to spare.
             let waiting = e.caution && e.call.move == Advice.Move.stayOut.rawValue
             if r.stops > e.stops && (r.pit == 0 || ended) {
                 e.decided = (now,true)
-            } else if ended || (r.pit == 0 && (waiting ? r.caution == 0 : Int(r.lap) > e.call.lap+1)) {
+            } else if ended || (r.pit == 0 && (waiting ? r.caution == 0 : Int(r.lap) > e.target+1)) {
                 e.decided = (now,false)
             }
-            if let decided = e.decided { e.call.followed = decided.boxed == (e.call.move == Advice.Move.box.rawValue) }
+            if let decided = e.decided {
+                e.call.followed = decided.boxed == (e.call.move == Advice.Move.box.rawValue)
+                // A car in the lane now is stopping too, unless it is there to serve a penalty.
+                for j in e.rivals.indices where e.rivals[j].pitted == nil {
+                    let car = cars[Int(e.rivals[j].slot)]
+                    if car.pit != 0 && car.penalties == 0 { e.rivals[j].pitted = now }
+                }
+            }
         }
         guard let decided = e.decided else { return }
         // Staying out only matters against the cars that did the opposite.
@@ -211,6 +246,7 @@ struct CallScore {
         e.call.won = rivals.filter { $0.settled?.behind == true && !$0.behind }.map { Int($0.slot) }
         e.call.lost = rivals.filter { $0.settled?.behind == false && $0.behind }.map { Int($0.slot) }
         e.call.state = .scored
+        e.call.done = now
         e.closed = now
     }
 }
@@ -230,11 +266,12 @@ extension Debrief.Call {
     }
 
     // One short line: what the player did, then what it changed.
-    var outcome: String {
+    func outcome(live: Bool) -> String {
         let boxed = (move == Advice.Move.box.rawValue) == followed
         let did = followed == nil ? "" : boxed ? "You boxed" : "You stayed out"
         let result: String
         switch state {
+        case .open where !live: result = followed == nil ? "No result, because the race data stopped" : "no result, because the race data stopped"
         case .open: result = followed == nil ? "Waiting on your move" : "still playing out"
         case .void: result = (why ?? "Not scored") + ", so no score"
         case .scored:

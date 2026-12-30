@@ -489,10 +489,12 @@ final class Radio: ObservableObject {
             report = liveReport
         }
         guard count != liveReport.laps.count || finished != liveReport.finished || calls != liveReport.calls else { return }
+        let moved = count != liveReport.laps.count || finished != liveReport.finished
         var snapshot = liveReport
         snapshot.interrupt()
         report = snapshot
-        if snapshot.hasData || (prior == snapshot.session && driver == snapshot.player) {
+        // A call on the opening lap must not clear the last race's debrief.
+        if snapshot.hasData || (moved && prior == snapshot.session && driver == snapshot.player) {
             snapshot.saveLatest()
         }
     }

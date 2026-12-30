@@ -4,6 +4,7 @@ struct DebriefView: View {
     let report: Debrief
     let demo: Bool
     var synced = false
+    var live = false
     var free: Int?
     var prices: PassPrices?
     var offer: () -> Void = {}
@@ -35,7 +36,7 @@ struct DebriefView: View {
                 Text(demo ? "From the demo. Your last race is still saved." : synced ? "Saves to your account after the race." : "Saved on this iPhone.")
                     .font(.text(13)).foregroundColor(Palette.muted)
                 if let free, free < FreeRaces.limit { FreeRacePanel(left:free,prices:prices,offer:offer) }
-                EngineerScore(report:report)
+                EngineerScore(report:report,live:live)
                 if report.laps.count > 1 {
                     Panel {
                         SectionLabel("Position by lap")
@@ -76,6 +77,7 @@ struct DebriefView: View {
 // What the engineer said, whether the player did it, and the places it was worth.
 struct EngineerScore: View {
     let report: Debrief
+    let live: Bool
 
     private func signed(_ value: Int) -> String { value > 0 ? "+\(value)" : value < 0 ? "−\(-value)" : "0" }
     private func tint(_ value: Int) -> Color { value > 0 ? Palette.green : value < 0 ? Palette.amber : Palette.muted }
@@ -94,7 +96,7 @@ struct EngineerScore: View {
                     }.accessibilityElement(children:.combine)
                 }
                 ForEach(pits) { call in
-                    line("L\(call.lap) · \(call.title)",said:call.text,call.outcome,
+                    line("L\(call.lap) · \(call.title)",said:call.text,call.outcome(live:live),
                          places:call.state == .scored ? call.places : nil,counted:call.followed == true)
                 }
                 ForEach(battles,id:\.title) { item in
