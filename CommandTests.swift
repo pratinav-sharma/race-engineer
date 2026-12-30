@@ -12,6 +12,8 @@
             ("normal radio", .resume), ("protect position", .goal(.protect)),
             ("Should I push?", .strategy(.battle,"should i push")),
             ("Can I make it on these tires?", .strategy(.finish,"can i make it on these tires")),
+            ("One stop or two?", .strategy(.racePlan,"one stop or two")), ("One stop or two stops?", .strategy(.racePlan,"one stop or two stops")),
+            ("How many stops do we need?", .strategy(.racePlan,"how many stops do we need")), ("How many stops?", .strategy(.racePlan,"how many stops")),
             ("Tire life", .strategy(.tires,"tire life")),
             ("Will my tyres reach the finish?", .strategy(.finish,"will my tyres reach the finish")),
             ("What about now?", .follow(.again)), ("What did we decide?", .follow(.recap)),

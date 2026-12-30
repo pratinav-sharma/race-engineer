@@ -15,6 +15,9 @@ struct StrategyView: View {
                 }
             } else {
                 stopPanel
+                if let plan = radio.racePlan {
+                    RacePlanPanel(plan:plan,lap:b.lapNumber) { radio.askStrategy(.racePlan) }
+                }
                 if let pit = radio.pitAssessment {
                     rejoinPanel(pit)
                     comparisonPanel(pit)
