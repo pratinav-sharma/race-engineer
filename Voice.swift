@@ -219,10 +219,12 @@ final class EngineerVoice: ObservableObject {
         if let message = deferred { deferred = nil; speakWithPhone(message) }
     }
 
-    // The voice leaves a moment of silence before the first word, which here is time lost.
+    // The voice leaves silence around the words. Before, it delays the call. After, it holds up the engineer.
     static func trimmed(_ clip: [Float]) -> [Float] {
-        guard let loud = clip.firstIndex(where: { abs($0) > 0.01 }) else { return clip }
-        return Array(clip[max(0, loud - Int(0.01*NaturalVoice.sampleRate))...])
+        guard let first = clip.firstIndex(where: { abs($0) > 0.01 }),
+              let last = clip.lastIndex(where: { abs($0) > 0.01 }) else { return clip }
+        let start = max(0, first - Int(0.01*NaturalVoice.sampleRate))
+        return Array(clip[start..<min(clip.count, last + Int(0.1*NaturalVoice.sampleRate))])
     }
 
     private func speakWithPhone(_ message: String) {

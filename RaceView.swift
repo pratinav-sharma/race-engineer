@@ -214,10 +214,10 @@ struct AlongsideBars: View {
 
     private func bar(_ symbol: String, _ edge: Edge) -> some View {
         VStack(spacing:14) {
-            ForEach(0..<3,id:\.self) { _ in Image(systemName:symbol).font(.system(size:15,weight:.black)) }
+            ForEach(0..<3,id:\.self) { _ in Image(systemName:symbol).font(.system(size:12,weight:.black)) }
         }
         .foregroundColor(Palette.carbon)
-        .frame(width:18).frame(maxHeight:.infinity)
+        .frame(width:14).frame(maxHeight:.infinity)
         .background(Palette.amber.ignoresSafeArea())
         .transition(still ? .opacity : .move(edge:edge).combined(with:.opacity))
         .accessibilityElement(children:.ignore)
