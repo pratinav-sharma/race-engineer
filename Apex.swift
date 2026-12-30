@@ -51,6 +51,7 @@ final class Radio: ObservableObject {
     // Time trial coaching. The log is the latest session, on screen or from the last drive.
     @Published private(set) var trial: TrialBoard?
     @Published private(set) var trialLog: TrialLog?
+    @Published private(set) var trialTrack = TrialLog() // The track being driven, for the live map.
     @Published private(set) var trialIsLatest = UserDefaults.standard.bool(forKey:"debrief.trial")
     private var coach = LapCoach()
     private var trialDemo: TrialDemo?
@@ -467,7 +468,8 @@ final class Radio: ObservableObject {
         }
     }
     func askCoach(_ question: CoachQuestion) {
-        guard !locked, trial != nil, now >= alerts.holdUntil else { return }
+        guard !locked, now >= alerts.holdUntil else { return }
+        guard trial != nil else { prompt = "That one is for time trials."; return }
         prompt = question.rawValue
         say(coach.answer(question),urgent:true)
     }
@@ -475,6 +477,7 @@ final class Radio: ObservableObject {
     private func updateCoach(packet: Int, at time: Double) {
         guard coach.observe(race,packet:packet,at:time) else { return }
         trialLog = coach.log
+        trialTrack = coach.log
         markLatest(trial:true)
         guard !demo, let folder = LapCoach.shelf else { return }
         let log = coach.log
@@ -487,7 +490,7 @@ final class Radio: ObservableObject {
     private func coachRadio(_ time: Double) {
         guard coach.active else { if trial != nil { trial = nil }; return }
         // The map and corners must belong to the track being driven.
-        if trialLog?.key != coach.log.key { trialLog = coach.log }
+        if trialTrack.key != coach.log.key { trialTrack = coach.log }
         let clear = radioClear(&race,time) != 0 && time >= alerts.holdUntil && !voice.inCall &&
                     UIApplication.shared.applicationState == .active
         if let line = coach.next(clear:clear,quiet:quiet) { say(line) }
@@ -610,6 +613,7 @@ final class Radio: ObservableObject {
         trialDemo = simulated && timeTrial ? TrialDemo() : nil
         coach = LapCoach(folder:simulated ? nil : LapCoach.shelf)
         trial = nil
+        trialTrack = TrialLog()
         demo = simulated
         loadTrial()
         demoReport = Debrief()
@@ -748,7 +752,8 @@ final class Radio: ObservableObject {
         unread = 0
         last = time
         state = "Listening"
-        if recording {
+        // Position and tire slip only matter to the coach. Leave them out of race recordings.
+        if recording, race.timeTrial != 0 || (data[data.startIndex+6] != 0 && data[data.startIndex+6] != 13) {
             var ms = UInt32(truncatingIfNeeded: UInt64((time-began)*1000)).littleEndian
             var size = UInt16(data.count).littleEndian
             withUnsafeBytes(of: &ms) { capture.append(contentsOf: $0) }

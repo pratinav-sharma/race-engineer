@@ -168,7 +168,7 @@ struct TrialDebrief: View {
 
     @ViewBuilder private func detail(_ lap: TrialLap) -> some View {
         let losses = log.losses(lap.id).sorted { $0.milliseconds > $1.milliseconds }
-        let worst = Array(losses.filter { $0.fix != nil }.prefix(3))
+        let worst = Array(losses.filter { $0.fix != nil && !$0.pass.cut }.prefix(3))
         let letters = ["A","B","C"]
         HStack(alignment:.bottom,spacing:16) {
             Text(LapCoach.short(lap.milliseconds)).font(.display(64,.black)).lineLimit(1).minimumScaleFactor(0.6).frame(height:56)

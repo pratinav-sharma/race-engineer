@@ -16,7 +16,7 @@ struct RaceView: View {
                         .frame(width:space.size.width*0.63)
                         .background(FieldBackground(kind:radio.call.kind,sideways:true).ignoresSafeArea())
                     VStack(alignment:.leading,spacing:0) {
-                        if let trial = radio.trial { TrialReadouts(trial:trial,log:radio.trialLog ?? TrialLog(),sideways:true) } else {
+                        if let trial = radio.trial { TrialReadouts(trial:trial,log:radio.trialTrack,sideways:true) } else {
                         place
                         Spacer(minLength:4)
                         HStack(spacing:16) { gaps }
@@ -36,7 +36,7 @@ struct RaceView: View {
                     // Small phones keep the call, position, gaps and tire life.
                     Group {
                         if let trial = radio.trial {
-                            TrialReadouts(trial:trial,log:radio.trialLog ?? TrialLog())
+                            TrialReadouts(trial:trial,log:radio.trialTrack)
                         } else {
                             ViewThatFits(in:.vertical) {
                                 details(wheels:true,footer:true)

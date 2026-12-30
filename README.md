@@ -48,7 +48,7 @@ Start a time trial and the Race screen becomes a coach. No extra setup is needed
 - **Debrief** keeps the latest session's last 12 laps: a track map drawn from your own driving, the time lost in every corner, and your braking point, slowest speed and throttle against your best pass.
 - **Ask** “Where am I losing time?”, “How was that lap?”, “What’s my ideal lap?” or “How’s the balance?”
 
-Every corner is compared with your own best pass through it, not with a model or another driver. The best lap on each track is kept on the iPhone, separately for wet and dry. A corner where you went outside track limits never counts as a best. One corner is worked on for up to three laps before Apex moves on.
+Every corner is compared with your own best pass through it, not with a model or another driver. The best lap and best corners on each track are kept on the iPhone, separately for wet and dry. A corner where you went outside track limits never counts as a best. After an invalid lap's first cut, later corners don't either. One corner is worked on for up to three laps before Apex moves on.
 
 **Limits.** Lockups, wheelspin, understeer and oversteer come from the slip of each tire. The limits in `CoachLimits` are starting estimates and have not been checked against real driving. Corners are named by type and sector because the game doesn't send turn numbers. The rival's lap time is shown, but not their driving. Record a time trial to help set the limits. Recordings made before this version don't contain the slip data.
 

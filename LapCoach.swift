@@ -143,9 +143,12 @@ struct Pass: Equatable {
     var slowest: Float = 0
     var frontLock = 0.0, rearLock = 0.0, spin = 0.0
     var understeer = 0.0, entryOversteer = 0.0, exitOversteer = 0.0
-    var cut = false // Track limits here, so the time proves nothing.
+    var cut = false // Track limits here.
+    var proven = true // The game stops reporting cuts after the first one, so later corners can't be a best.
+    let end: Float
 
     init(_ lap: LapTrace, _ c: Corner, invalidAt: Float?) {
+        end = c.end
         let from = lap.value(\.time,at:c.start), middle = lap.value(\.time,at:c.apex)
         time = Int((lap.value(\.time,at:c.end)-from).rounded())
         entry = Int((middle-from).rounded())
@@ -162,27 +165,32 @@ struct Pass: Equatable {
         entryOversteer = lap.duration(.oversteer,c.start,turn)
         exitOversteer = lap.duration(.oversteer,turn,c.end)
         // The game can take a moment to call a cut.
-        if let invalidAt { cut = invalidAt >= c.start && invalidAt < c.end+60 }
+        if let invalidAt {
+            cut = invalidAt >= c.start && invalidAt < c.end+60
+            proven = invalidAt >= c.end+60
+        }
     }
 }
 
 // The one change most likely to win the time back.
 enum Fix: Equatable {
     case frontLock, rearLock, spin, exitOversteer, entryOversteer, understeer
-    case brakeLater(Int), brakeSooner(Int), carry(Int), power(Int), line
+    case brakeLater(Int), brakeSooner(Int), lift, carry(Int), power(Int), line
 
     init(_ p: Pass, against best: Pass) {
         func more(_ a: Double, _ b: Double) -> Bool { a >= CoachLimits.slipTime && a >= b+0.1 }
         func meters(_ m: Float) -> Int { max(5,Int((m/5).rounded())*5) }
         let entry = p.entry-best.entry >= p.exit-best.exit
         let braked = p.brake.flatMap { a in best.brake.map { a-$0 } } ?? 0 // Positive is later.
-        let powered = p.power.flatMap { a in best.power.map { a-$0 } } ?? 0
+        // Never reaching full throttle counts to the end of the corner.
+        let powered = (p.power ?? p.end)-(best.power ?? best.end)
         let carried = best.slowest-p.slowest
         if more(p.frontLock,best.frontLock) { self = .frontLock }
         else if more(p.rearLock,best.rearLock) { self = .rearLock }
         else if entry && more(p.entryOversteer,best.entryOversteer) { self = .entryOversteer }
         else if !entry && more(p.exitOversteer,best.exitOversteer) { self = .exitOversteer }
         else if !entry && more(p.spin,best.spin) { self = .spin }
+        else if entry && p.brake != nil && best.brake == nil { self = .lift }
         else if entry && braked <= -CoachLimits.brakeMeters { self = .brakeLater(meters(-braked)) }
         else if braked >= CoachLimits.brakeMeters { self = .brakeSooner(meters(braked)) }
         else if more(p.understeer,best.understeer) { self = .understeer }
@@ -203,6 +211,7 @@ enum Fix: Equatable {
         case .understeer: return "Slow it down more before you turn"
         case .brakeLater(let m): return "Brake \(m) meters later"
         case .brakeSooner(let m): return "Brake \(m) meters earlier"
+        case .lift: return "Just lift, don't brake"
         case .carry(let v): return "Carry \(v) more through the apex"
         case .power: return "Back on the power sooner"
         case .line: return "Copy your best line"
@@ -218,9 +227,10 @@ enum Fix: Equatable {
         case .understeer: return "The front tires slid wide."
         case .brakeLater(let m): return "You braked about \(m) m before your best marker."
         case .brakeSooner(let m): return "You braked about \(m) m after your best marker and it cost you."
+        case .lift: return "You braked here. Your best pass only lifted."
         case .carry(let v): return "You were \(v) km/h slower at the apex."
         case .power(let m): return "Full throttle came about \(m) m later."
-        case .line: return "Braking, apex speed and throttle all match. Look at your line."
+        case .line: return "Nothing stands out in your braking, speed or throttle. Look at your line."
         }
     }
 }
@@ -236,13 +246,15 @@ struct TrialLap: Codable, Equatable, Identifiable {
 // One track's best lap and the latest session on it.
 struct TrialLog: Codable, Equatable {
     var key = "", track = -1, wet = false
+    var session: UInt64 = 0 // The game session these laps belong to.
     var corners = [Corner]()
     var record: TrialLap?
     var laps = [TrialLap]()
+    private(set) var kept = [TrialLap]() // Older laps that still hold the best pass through a corner.
     // Worked out again from the traces whenever the corners move.
     private(set) var passes = [Int:[Pass]]()
     private(set) var bests = [Pass]()
-    private enum CodingKeys: String, CodingKey { case key, track, wet, corners, record, laps }
+    private enum CodingKeys: String, CodingKey { case key, track, wet, session, corners, record, laps, kept }
 
     init(key: String = "", track: Int = -1, wet: Bool = false) {
         self.key = key
@@ -257,31 +269,55 @@ struct TrialLog: Codable, Equatable {
         corners = try box.decode([Corner].self,forKey:.corners)
         record = try box.decodeIfPresent(TrialLap.self,forKey:.record)
         laps = try box.decode([TrialLap].self,forKey:.laps)
+        session = try box.decodeIfPresent(UInt64.self,forKey:.session) ?? 0
+        kept = try box.decodeIfPresent([TrialLap].self,forKey:.kept) ?? []
         measure()
     }
 
     // The best lap plus the best pass through every corner.
     var ideal: Int? { bests.isEmpty ? nil : bests.reduce(0) { $0+$1.time } }
-    var nextID: Int { ((laps+[record].compactMap { $0 }).map(\.id).max() ?? 0)+1 }
+    var nextID: Int { (all.map(\.id).max() ?? 0)+1 }
+
+    private var all: [TrialLap] { laps+kept+[record].compactMap { $0 } }
 
     mutating func add(_ lap: TrialLap) {
         laps.append(lap)
-        if laps.count > CoachLimits.laps { laps.removeFirst() }
+        if laps.count > CoachLimits.laps { kept.append(laps.removeFirst()) }
         if lap.valid, lap.milliseconds < record?.milliseconds ?? Int.max {
             record = lap
             corners = Corner.find(in:lap.trace)
         }
         measure()
+        trim()
     }
-    mutating func startSession() { laps = []; measure() }
+    mutating func startSession(_ id: UInt64) {
+        session = id
+        kept += laps
+        laps = []
+        measure()
+        trim()
+    }
+
+    // Keep only older laps that still own a best corner, and the most useful of those.
+    private mutating func trim() {
+        func owned(_ lap: TrialLap) -> Int {
+            guard lap.id != record?.id, let mine = passes[lap.id], mine.count == bests.count else { return 0 }
+            return zip(mine,bests).filter { $0 == $1 }.count
+        }
+        let ranked = kept.map { ($0,owned($0)) }.filter { $0.1 > 0 }.sorted { ($0.1,$0.0.id) > ($1.1,$1.0.id) }
+        let next = ranked.prefix(6).map(\.0)
+        guard next != kept else { return }
+        kept = next
+        measure()
+    }
 
     private mutating func measure() {
         passes = [:]
-        for lap in laps+[record].compactMap({ $0 }) where passes[lap.id] == nil {
+        for lap in all where passes[lap.id] == nil {
             passes[lap.id] = corners.map { Pass(lap.trace,$0,invalidAt:lap.invalidAt) }
         }
         bests = corners.indices.compactMap { i in
-            passes.keys.sorted().compactMap { passes[$0]?[i] }.filter { !$0.cut }.min { $0.time < $1.time }
+            passes.keys.sorted().compactMap { passes[$0]?[i] }.filter(\.proven).min { $0.time < $1.time }
         }
         if bests.count != corners.count { bests = [] }
     }
@@ -324,7 +360,7 @@ struct LapCoach {
         var trace = LapTrace()
         var invalidAt: Float?
         var broken = false
-        var slip = 0 // Seen since the last stored point.
+        var slips = [Int]() // One for each frame since the last stored point.
         var done = 0 // Corners already passed.
     }
     private struct Focus: Equatable {
@@ -349,6 +385,7 @@ struct LapCoach {
     private var summary: [String] = [] // The lap call, longest first.
     private var praise: String?
     private var praiseUntil: Float = 0
+    private var slipSeen = false
     private var praised = false // Said aloud. The screen keeps it a little longer.
     private var speaking: (corner: Float, line: String)?
 
@@ -423,13 +460,19 @@ struct LapCoach {
             interrupt()
             session = r.uid
             log = Self.load(key,from:folder) ?? TrialLog(key:key,track:Int(r.trackId),wet:r.rain != 0)
-            carried = true
+            carried = log.session != r.uid
+            slipSeen = false
             focus = nil
             skipped = nil
             finishedLaps = 0
             board = TrialBoard()
             board.best = log.record?.milliseconds ?? 0
             board.ideal = log.ideal ?? 0
+            if !carried, let lap = log.laps.last {
+                board.last = lap.milliseconds
+                board.lastValid = lap.valid
+                chooseFocus(lap.id)
+            }
         }
         active = true
         updateCall()
@@ -450,12 +493,16 @@ struct LapCoach {
         if running == nil {
             guard d >= 0, d < 60, s.ms < 5000 else { board.delta = nil; updateCall(); return added }
             running = Running(number:s.lap)
+            // A restarted lap gets its tip again.
+            focus?.cued = false
+            focus?.gained = nil
         }
         guard var lap = running else { return added }
         running = nil // Keeps one copy of the trace while it grows.
         if s.invalid, lap.invalidAt == nil { lap.invalidAt = d }
         if let ratio = s.ratio {
-            lap.slip |= Slip(speed:speed,throttle:s.throttle,brake:s.brake,steer:s.steer,ratio:ratio,angle:s.angle).rawValue
+            slipSeen = true
+            lap.slips.append(Slip(speed:speed,throttle:s.throttle,brake:s.brake,steer:s.steer,ratio:ratio,angle:s.angle).rawValue)
         }
         let last = lap.trace.length
         if lap.trace.isEmpty || d-last >= 3 {
@@ -469,8 +516,11 @@ struct LapCoach {
             lap.trace.steer.append(s.steer)
             lap.trace.x.append(s.x)
             lap.trace.z.append(s.z)
-            lap.trace.slip.append(lap.slip)
-            lap.slip = 0
+            // One odd frame in a slow corner must not mark the whole stretch.
+            lap.trace.slip.append((0..<5).map { 1 << $0 }.filter { bit in
+                lap.slips.filter { $0 & bit != 0 }.count*2 > lap.slips.count
+            }.reduce(0,|))
+            lap.slips = []
         }
         board.distance = d
         board.delta = log.record.map { s.ms-Int($0.trace.value(\.time,at:d)) }
@@ -486,25 +536,28 @@ struct LapCoach {
         if let shown = speaking, d > shown.corner { speaking = nil }
         if praise != nil, d > praiseUntil { praise = nil }
         while done < log.corners.count, d >= log.corners[done].end {
-            let c = log.corners[done]
-            if var target = focus, target.loss.index == done, !lap.broken, target.gained == nil {
-                let now = Pass(lap.trace,c,invalidAt:lap.invalidAt)
-                let gain = target.loss.pass.time-now.time
-                target.gained = gain
-                if gain >= CoachLimits.loss, !now.cut {
-                    praise = "Better. \(Self.words(gain)) gained."
-                    praiseUntil = d+350
-                    praised = false
-                }
-                focus = target
-            }
             done += 1
         }
         running?.done = done
+        // Judge the fix soon after the apex, while it is still clear which corner is meant.
+        guard var target = focus, target.gained == nil, !lap.broken,
+              let old = log.laps.last?.trace, log.corners.indices.contains(target.loss.index) else { return }
+        let c = log.corners[target.loss.index], check = min(c.end-15,c.apex+120)
+        guard d >= check, lap.invalidAt == nil else { return }
+        func spent(_ t: LapTrace) -> Float { t.value(\.time,at:check)-t.value(\.time,at:c.start) }
+        let gain = Int((spent(old)-spent(lap.trace)).rounded())
+        target.gained = gain
+        focus = target
+        guard gain >= CoachLimits.loss else { return }
+        praise = "Better. \(Self.words(gain)) gained."
+        praised = false
+        let next = target.loss.index+1
+        praiseUntil = next < log.corners.count ? log.corners[next].apex-60 : c.end
     }
 
     private mutating func finish(_ lap: Running, milliseconds: Int) -> Bool {
         var trace = lap.trace
+        let unsaid = praise != nil && !praised ? focus : nil // The last corner has no road left to say it.
         speaking = nil
         praise = nil
         guard !lap.broken, let first = trace.distance.first, first < 60, trace.sectors.count == 2,
@@ -515,7 +568,7 @@ struct LapCoach {
         while let d = trace.distance.last, d >= end { trace.dropLast() }
         trace.extend(to:end,time:Float(milliseconds))
         trace.begin()
-        if carried { log.startSession(); carried = false }
+        if carried { log.startSession(session ?? 0); carried = false }
         let before = log.record?.milliseconds
         let done = TrialLap(id:log.nextID,milliseconds:milliseconds,invalidAt:lap.invalidAt,trace:trace)
         log.add(done)
@@ -526,6 +579,9 @@ struct LapCoach {
         board.best = log.record?.milliseconds ?? 0
         board.ideal = log.ideal ?? 0
         summarize(done,before:before)
+        if let unsaid, let gain = unsaid.gained, done.valid, summary.count == 1 {
+            summary.insert("\(summary[0]) \(unsaid.loss.corner.spoken.capitalizedFirst), \(Self.words(gain)) better.",at:0)
+        }
         return true
     }
 
@@ -604,7 +660,11 @@ struct LapCoach {
         guard let lap = log.laps.last, !carried else { return "Finish one full lap first." }
         switch question {
         case .focus:
-            guard let loss = focus?.loss, let fix = loss.fix else { return "Nothing big. Every corner is close to your best." }
+            guard !log.bests.isEmpty else { return "Set a valid lap first." }
+            guard let loss = focus?.loss ?? leftover, let fix = loss.fix else {
+                return limits.map { "Track limits at the \($0.corner.spoken). The rest is close to your best." }
+                    ?? "Nothing big. Every corner is close to your best."
+            }
             return "\(loss.corner.spoken.capitalizedFirst), \(Self.words(loss.milliseconds)). \(fix.cue)."
         case .lap:
             let gap = lap.milliseconds-(log.record?.milliseconds ?? lap.milliseconds)
@@ -614,7 +674,8 @@ struct LapCoach {
             return best-ideal < 10 ? "Your best lap used your best corners."
                 : "Your best corners add up to \(Self.clock(ideal)). \(Self.words(best-ideal)) to find."
         case .balance:
-            let passes = log.passes[lap.id] ?? []
+            guard slipSeen else { return "No tire slip data from the game." }
+            guard let passes = log.passes[lap.id], !passes.isEmpty else { return "Set a valid lap first." }
             let front = passes.filter { $0.understeer >= CoachLimits.slipTime }.count
             let rear = passes.filter { max($0.entryOversteer,$0.exitOversteer) >= CoachLimits.slipTime }.count
             func corners(_ n: Int) -> String { "\(n) corner\(n == 1 ? "" : "s")" }
@@ -624,6 +685,13 @@ struct LapCoach {
                                 : "Oversteer. The rear slid in \(corners(rear)), the front in \(front)."
         }
     }
+
+    // The biggest loss last lap, even in a corner the coach has moved on from.
+    private var leftover: TrialLog.Loss? {
+        guard let lap = log.laps.last else { return nil }
+        return log.losses(lap.id).filter { $0.fix != nil && !$0.pass.cut }.max { $0.milliseconds < $1.milliseconds }
+    }
+    private var limits: TrialLog.Loss? { log.laps.last.flatMap { log.losses($0.id).first { $0.pass.cut } } }
 
     private mutating func updateCall() {
         let next: RaceCall
@@ -638,6 +706,10 @@ struct LapCoach {
             next = TrialBoard().call
         } else if carried {
             next = RaceCall(.hold,"Time trial","Beat \(Self.short(board.best))","That’s your best lap here. Coaching starts after your next full lap.")
+        } else if let loss = leftover {
+            next = RaceCall(.hold,"Time trial","Keep pushing","\(loss.corner.place) still costs \(Self.seconds(loss.milliseconds)). We’ll come back to it.")
+        } else if let loss = limits {
+            next = RaceCall(.hold,"Track limits","Keep it inside the lines","\(loss.corner.place). The rest was close to your best.")
         } else {
             next = RaceCall(.hold,"Time trial","Keep pushing","No corner cost you more than 0.05s against your best.")
         }

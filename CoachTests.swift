@@ -87,6 +87,33 @@ private func feedAll(_ demo: TrialDemo, _ coach: inout LapCoach, session: UInt8 
         _ = feedAll(demo,&coach,drop:{ _,id in id == 13 || id == 0 }) // An older recording without the new packets.
         precondition(coach.log.laps.count == 3 && coach.log.record?.trace.hasMap == false)
 
+        // Later corners of an invalid lap can't become a best.
+        coach = LapCoach()
+        _ = feedAll(demo,&coach,change:{ _,p in
+            if p[6] == 2, p[62] == 3 { p[66] = 1 }
+        })
+        precondition(coach.log.ideal! >= demo.lapTimes[0]-1500 && coach.log.bests.allSatisfy(\.proven))
+
+        // The last corner's gain is said over the line, since no road is left before it.
+        let lastBad = TrialDemo([[:],[3:.init(slow:15,late:20,lock:true)],[:]],tail:380)
+        coach = LapCoach()
+        let last = feedAll(lastBad,&coach)
+        precondition(last.contains { $0.line.contains("better.") || $0.line.hasPrefix("Better.") },"\(last)")
+
+        // The same mistake every lap: never claim the lap was clean, even after moving on.
+        let stuck = TrialDemo([[:]]+Array(repeating:[2:.init(slow:13,late:28,lock:true)],count:6),tail:380)
+        coach = LapCoach()
+        _ = feedAll(stuck,&coach)
+        precondition(coach.answer(.focus).hasPrefix("Slow right in sector 2"),coach.answer(.focus))
+        precondition(!coach.board.call.reason.hasPrefix("No corner"))
+
+        // Best corners outlive the laps they came from.
+        let many = TrialDemo([[2:.init(slow:10)],[0:.init(slow:10),1:.init(slow:20)]]+Array(repeating:[0:.init(slow:10),2:.init(slow:10)],count:14),tail:100)
+        coach = LapCoach()
+        _ = feedAll(many,&coach)
+        precondition(coach.log.laps.count == 12 && coach.log.kept.count <= 6)
+        precondition(coach.log.ideal! < many.lapTimes.min()!-100)
+
         // Packets of a frame can arrive in any order, and other modes are left alone.
         coach = LapCoach()
         _ = feedAll(demo,&coach,change:{ _,p in if p[6] == 1 { p[35] = 15 } })
@@ -103,6 +130,11 @@ private func feedAll(_ demo: TrialDemo, _ coach: inout LapCoach, session: UInt8 
         _ = feedAll(TrialDemo([[2:.init(slow:13,late:28,lock:true)]],tail:300),&coach,session:98)
         precondition(coach.log.laps.count == 1 && coach.log.record?.milliseconds == demo.lapTimes.min())
         precondition(coach.log.losses(coach.log.laps[0].id)[2].fix == .frontLock)
+        // Leaving the app and coming back to the same session keeps its laps.
+        LapCoach.save(coach.log,to:folder)
+        coach = LapCoach(folder:folder)
+        _ = feedAll(TrialDemo([[:]],tail:300),&coach,session:98)
+        precondition(coach.log.laps.count == 2)
         precondition(LapCoach.words(212) == "2 tenths" && LapCoach.words(60) == "6 hundredths" && LapCoach.words(1240) == "1.2 seconds")
         precondition(LapCoach.clock(81_432) == "1 minute 21.4" && LapCoach.short(61_005) == "1:01.005")
         print("Lap coach passed — corners, lost time, one fix, timing of tips, cuts, gaps and saved laps.")
