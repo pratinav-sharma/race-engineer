@@ -99,6 +99,14 @@ final class Radio: ObservableObject {
     @Published private(set) var races = FreeRaceShelf().saved
     @Published private(set) var locked = false
     var pass = PassState.unknown { didSet { updateLock() } }
+    // Talking from the wheel. It works with hands-free on or off.
+    @Published private(set) var talkButton = TalkShelf().saved
+    @Published private(set) var pressed: WheelButton? // The latest press, for the setup page.
+    @Published private(set) var talking = false
+    private var turn: TalkTurn? { didSet { if talking != (turn != nil) { talking = turn != nil } } }
+    private var wheel = WheelButtons()
+    private var askedByButton = false // The waiting strategy question came from the button.
+    private let tones = RadioTones()
     private var resumeMic = false
     private var session: UInt64 = 0
     private var liveReport = Debrief()
@@ -155,6 +163,7 @@ final class Radio: ObservableObject {
         reasoning?.cancel()
         reasoning = nil
         request = nil
+        askedByButton = false
         if !strategyStatus.isEmpty { strategyStatus = "" }
     }
 
@@ -167,6 +176,7 @@ final class Radio: ObservableObject {
     }
 
     func silence() {
+        turn = nil
         cancelRequest()
         pendingLap = nil
         voice.stop()
@@ -177,6 +187,7 @@ final class Radio: ObservableObject {
         guard !message.isEmpty else { return }
         if urgent { silence() }
         if !urgent && voice.inCall { return }
+        turn = nil
         voice.stop()
         routine = false
         strategyAfter = now + 6
@@ -225,68 +236,193 @@ final class Radio: ObservableObject {
         race.race != 0 && race.paused == 0 && fresh(&race,1,time) != 0 && fresh(&race,2,time) != 0
     }
 
+    // MARK: Talk button
+
+    func setTalkButton(_ button: WheelButton?) {
+        TalkShelf().keep(button)
+        talkButton = button
+        endTurn(tone:false)
+    }
+    func forgetPress() { if pressed != nil { pressed = nil } }
+    // Asked for while setting up, so no permission sheet appears in a race.
+    func allowTalking(_ done: @escaping (String?) -> Void = { _ in }) {
+        if commands.allowed { done(nil); return }
+        commands.authorize(done)
+    }
+
+    // Any session will do. Practice and qualifying have questions too.
+    private func canTalk(_ time: Double) -> Bool {
+        !locked && !authorizing && timer != nil && last > 0 && UIApplication.shared.applicationState == .active &&
+        race.paused == 0 && fresh(&race,1,time) != 0 && fresh(&race,2,time) != 0
+    }
+    // Press to talk. A second press sends what was said, or cancels if nobody spoke.
+    func talk(held: Bool = false) {
+        let time = now
+        if turn != nil {
+            if listening && commands.heard { commands.close() } else { endTurn() }
+            return
+        }
+        guard canTalk(time) else { return }
+        guard commands.allowed else {
+            allowTalking { [weak self] error in self?.prompt = error ?? "Ready. Press again to talk." }
+            say("Allow the microphone on your phone.",urgent:true)
+            return
+        }
+        // The driver has the floor, except over a safety car or a red flag.
+        if time >= alerts.holdUntil {
+            let cut = voice.isSpeaking
+            let lap = pendingLap
+            silence()
+            pendingLap = lap
+            micAfter = time + (cut ? 0.15 : 0)
+        }
+        prompt = ""
+        turn = TalkTurn(pressed:time,held:held)
+        updateMic(time)
+    }
+    private func releaseTalk() {
+        guard let current = turn else { return }
+        turn?.held = false
+        commands.holding = false
+        guard current.ends(releasedAt:now) else { return }
+        if listening { commands.close() } else { endTurn() }
+    }
+    private func endTurn(tone: Bool = true) {
+        guard turn != nil else { return }
+        turn = nil
+        pauseMic()
+        if !handsFree { restorePlayback() }
+        if tone && !muted { tones.play(.closed) }
+    }
+    private func readButtons(_ data: Data) {
+        var state = ButtonState()
+        guard data.withUnsafeBytes({ buttonState($0.bindMemory(to:UInt8.self).baseAddress,Int32(data.count),&state) }) == 1 else { return }
+        let change = wheel.read(session:state.uid,frame:state.frame,held:state.held)
+        if let button = WheelButton.pick(change.down), pressed != button { pressed = button }
+        guard let mask = talkButton?.mask else { return }
+        if change.down & mask != 0 { talk(held:true) } else if change.up & mask != 0 { releaseTalk() }
+    }
+    // Every press gets an audible reply, because the driver is not looking at the phone.
+    private func answerTurn(_ intent: RadioIntent?) {
+        let time = now
+        let current = turn
+        turn = nil
+        guard commands.heard || intent != nil else {
+            if !handsFree { restorePlayback() }
+            if !muted { tones.play(.closed) }
+            return
+        }
+        switch intent {
+        case .ask(let topic):
+            answer(topic.rawValue,urgent:true)
+        case .quiet:
+            quiet = true
+            say("Copy. Important calls only.",urgent:true)
+        case .resume:
+            quiet = false
+            say("Copy. Normal radio.",urgent:true)
+        case .micOff:
+            handsFree = false
+            say("Copy. Mic off.",urgent:true)
+        case .goal, .strategy, .follow, .pitLoss(_,explicit:true):
+            guard situation(at:time) != nil else { say("I need a live race for that.",urgent:true); return }
+            handle(intent)
+            askedByButton = request != nil
+        case .pitLoss where situation(at:time).map({ awaitingLoss?.accepts($0,at:time) == true }) == true:
+            handle(intent)
+            askedByButton = request != nil
+        default:
+            guard let next = current?.again(at:time) else { say("Didn’t catch that.",urgent:true); return }
+            say(intent == .wake ? "Go ahead." : "Say again?",urgent:true)
+            turn = next
+        }
+    }
+
     private func updateMic(_ time: Double) {
-        guard canListen(time) else {
+        guard turn == nil ? canListen(time) : canTalk(time) else {
+            turn = nil
             if listening { pauseMic(); restorePlayback() }
             return
         }
         if listening && !commands.isRunning {
             pauseMic()
-            micAfter = time + 1
+            micAfter = time + (turn == nil ? 1 : 0.2)
+        }
+        switch turn?.step(at:time,heard:commands.heard) {
+        case .close: endTurn(); return
+        case .finish: commands.close()
+        default: break
         }
         if voice.isSpeaking { micAfter = time + 0.4; return }
         if noisyRoom && addressUntil > 0 && time >= addressUntil {
             pauseMic()
             prompt = ""
         }
-        guard !listening, time >= max(micAfter,commands.retryAt), time >= alerts.holdUntil else { return }
-        commands.begin(requireEngineer: noisyRoom && time >= addressUntil) { [weak self] error, intent in
+        let byButton = turn != nil
+        guard !listening, time >= max(micAfter,byButton ? 0 : commands.retryAt), time >= alerts.holdUntil else { return }
+        commands.holding = turn?.held == true
+        commands.begin(requireEngineer: !byButton && noisyRoom && time >= addressUntil, direct: byButton) { [weak self] error, intent in
             guard let self else { return }
             self.listening = false
             if let error {
+                self.turn = nil
                 self.handsFree = false
                 self.prompt = error
+                if byButton { self.say("Mic unavailable.",urgent:true) }
                 return
             }
-            guard let intent, self.canListen(self.now) else { return }
-            switch intent {
-            case .follow(let follow):
-                guard let current = self.situation(at:self.now), self.now >= self.alerts.holdUntil else { return }
-                switch self.conversation.reply(follow,current:current,at:self.now) {
-                case .refresh(.strategy(let topic)): self.askStrategy(topic)
-                case .refresh(.reading(let kind)): self.answer(kind,urgent:true)
-                case .say(let line): self.say(line,urgent:true)
-                }
-            case .pitLoss(let seconds, let explicit):
-                guard let state = self.situation(at:self.now) else { return }
-                let reply = self.awaitingLoss.flatMap { $0.accepts(state,at:self.now) ? $0.topic : nil }
-                guard explicit || reply != nil else { return }
-                self.configureLoss(seconds)
-                self.askStrategy(reply ?? .traffic)
-            case .micOff:
-                self.cancelRequest()
-                self.handsFree = false
-            case .goal(let goal):
-                self.raceGoal = goal
-                self.say("Race goal. " + goal.rawValue + ".",urgent:true)
-            case .strategy(let topic,let question):
-                self.askStrategy(topic,question:question)
-            case .wake:
-                self.addressUntil = self.now + 5
-                self.prompt = "Ready"
-            case .quiet:
-                self.cancelRequest()
-                self.quiet = true
-                self.prompt = "Important calls only"
-            case .resume:
-                self.quiet = false
-                self.prompt = "Normal radio"
-            case .ask(let topic):
-                self.prompt = topic.title
-                self.answer(topic.rawValue,urgent:true)
+            if byButton {
+                if self.turn != nil { self.answerTurn(intent) }
+                return
             }
+            guard self.canListen(self.now) else { return }
+            self.handle(intent)
         }
         listening = commands.isRunning
+        if listening, turn != nil {
+            turn?.opened = now
+            if !muted { tones.play(.open) }
+        }
+    }
+
+    private func handle(_ intent: RadioIntent?) {
+        guard let intent else { return }
+        switch intent {
+        case .follow(let follow):
+            guard let current = situation(at:now), now >= alerts.holdUntil else { return }
+            switch conversation.reply(follow,current:current,at:now) {
+            case .refresh(.strategy(let topic)): askStrategy(topic)
+            case .refresh(.reading(let kind)): answer(kind,urgent:true)
+            case .say(let line): say(line,urgent:true)
+            }
+        case .pitLoss(let seconds, let explicit):
+            guard let state = situation(at:now) else { return }
+            let reply = awaitingLoss.flatMap { $0.accepts(state,at:now) ? $0.topic : nil }
+            guard explicit || reply != nil else { return }
+            configureLoss(seconds)
+            askStrategy(reply ?? .traffic)
+        case .micOff:
+            cancelRequest()
+            handsFree = false
+        case .goal(let goal):
+            raceGoal = goal
+            say("Race goal. " + goal.rawValue + ".",urgent:true)
+        case .strategy(let topic,let question):
+            askStrategy(topic,question:question)
+        case .wake:
+            addressUntil = now + 5
+            prompt = "Ready"
+        case .quiet:
+            cancelRequest()
+            quiet = true
+            prompt = "Important calls only"
+        case .resume:
+            quiet = false
+            prompt = "Normal radio"
+        case .ask(let topic):
+            prompt = topic.title
+            answer(topic.rawValue,urgent:true)
+        }
     }
 
     func configureLoss(_ seconds: Int) {
@@ -394,14 +530,16 @@ final class Radio: ObservableObject {
             show(order,for:current,topic:.rivalStop,at:time)
         }
         let clear = radioClear(&race,time) != 0 && time >= alerts.holdUntil &&
-                    !voice.inCall && pendingLap == nil && UIApplication.shared.applicationState == .active
+                    !voice.inCall && pendingLap == nil && turn == nil && UIApplication.shared.applicationState == .active
         // Seconds count for a box order, so it goes ahead of lap calls.
         let orderClear = radioClear(&race,time) != 0 && time >= alerts.holdUntil && (!voice.inCall || routine) &&
                          UIApplication.shared.applicationState == .active
         if let pending = request {
             guard let result = pending.result(at:time,current:current) else {
+                let spoken = askedByButton
                 cancelRequest()
                 strategyStatus = "Race conditions changed or the call expired. Ask again."
+                if spoken { say("Things just changed. Ask me again.") }
                 return
             }
             if !pending.ready && time-pending.started >= 3 {
@@ -409,7 +547,9 @@ final class Radio: ObservableObject {
                 request?.ready = true
                 strategyStatus = "Using local rules"
             }
-            guard clear, pending.ready else { return }
+            // A question from the wheel is answered now, not at the next straight.
+            let answerNow = askedByButton && turn == nil && !voice.inCall && time >= alerts.holdUntil
+            guard clear || answerNow, pending.ready else { return }
             cancelRequest()
             watch.acknowledged(at:time)
             report(result.advice,for:current,topic:pending.topic,usedAI:result.usedAI)
@@ -447,7 +587,7 @@ final class Radio: ObservableObject {
             self.pendingLap = nil
             return
         }
-        guard !voice.inCall, time >= alerts.holdUntil, radioClear(&race,time) != 0 else { return }
+        guard turn == nil, !voice.inCall, time >= alerts.holdUntil, radioClear(&race,time) != 0 else { return }
         self.pendingLap = nil
         let kind = lapRadioKind(&race,time,quiet ? 1 : 0)
         // The game's own plan must not contradict a box order.
@@ -543,6 +683,7 @@ final class Radio: ObservableObject {
         peers.removeAll()
         peerSeen.removeAll()
         source = nil
+        wheel = WheelButtons()
         silence()
         try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
         UIApplication.shared.isIdleTimerDisabled = false
@@ -679,6 +820,7 @@ final class Radio: ObservableObject {
     }
     @discardableResult func consume(_ data: Data) -> Bool {
         let time = now
+        readButtons(data)
         let event = data.withUnsafeBytes { raw -> Int32 in
             feed(&race,raw.bindMemory(to: UInt8.self).baseAddress,Int32(data.count),time)
         }

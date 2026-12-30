@@ -18,6 +18,7 @@ struct OnboardingView: View {
     @State private var forward = true
     @State private var begun = false
     @State private var slow = false
+    @State private var wheel = false
     @State private var email = ""
     @State private var code = ""
     @FocusState private var typing: Bool
@@ -51,7 +52,7 @@ struct OnboardingView: View {
             // Hands are on the wheel by now, so the last page moves on too.
             try? await Task.sleep(nanoseconds:step == .connected ? 10_000_000_000 : 45_000_000_000)
             guard !Task.isCancelled else { return }
-            if step == .connected { finish() } else { withAnimation(Motion.quick) { slow = true } }
+            if step == .connected { if !wheel { finish() } } else { withAnimation(Motion.quick) { slow = true } }
         }
     }
 
@@ -299,11 +300,15 @@ struct OnboardingView: View {
                     Text("Talk to your engineer while you drive").font(.text(17,.bold))
                     note("Ask “gap behind” or “should we pit?” without letting go of the controls. Audio stays on this iPhone.")
                     Button("Turn on hands-free radio") { radio.handsFree = true; finish() }.buttonStyle(PrimaryButton())
+                    if radio.talkButton == nil {
+                        Button("Use a button on my wheel instead") { wheel = true }.buttonStyle(LinkButton())
+                    }
                 }
             }
         } footer: {
             Button("Go to race",action:finish).buttonStyle(QuietButton(wide:true))
         }
+        .sheet(isPresented:$wheel,onDismiss:finish) { TalkPage(radio:radio) }
     }
 
     // MARK: Pieces

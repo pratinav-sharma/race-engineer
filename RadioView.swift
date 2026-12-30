@@ -4,6 +4,7 @@ struct RadioView: View {
     @ObservedObject var radio: Radio
     @State private var phrases = false
     @State private var choosing = false
+    @State private var wheel = false
     private var b: Board { radio.board }
 
     private var questions: [Question] {
@@ -12,7 +13,11 @@ struct RadioView: View {
     }
     private var mic: (title: String, detail: String) {
         if radio.locked { return ("Radio off","Your free races are done. It returns with the season pass.") }
-        if !radio.handsFree { return ("Mic off","Turn on hands-free to talk while you drive") }
+        if radio.talking { return ("Listening","Ask your question") }
+        if !radio.handsFree {
+            guard b.connected else { return ("Mic off","You can talk once race data arrives") }
+            return ("Talk to your engineer",radio.talkButton.map { "Press \($0.name), or tap here" } ?? "Tap here and ask")
+        }
         if radio.authorizing { return ("Checking permissions","Allow the microphone and speech recognition") }
         if radio.listening { return ("Mic active",radio.noisyRoom ? "Say “Engineer” first" : "Try “battery”") }
         return b.connected ? ("Mic paused","It returns after the current call") : ("Mic waiting","It starts with race data")
@@ -21,8 +26,8 @@ struct RadioView: View {
     var body: some View {
         Page {
             ScreenTitle(title:"Radio",detail:b.connected ? "\(b.position), lap \(b.lap)" : "")
-            HStack(spacing:14) {
-                Image(systemName:radio.listening ? "mic.fill" : "mic.slash").font(.system(size:24,weight:.bold))
+            Button { radio.talk() } label: { HStack(spacing:14) {
+                Image(systemName:radio.listening ? "mic.fill" : radio.handsFree || !b.connected ? "mic.slash" : "mic").font(.system(size:24,weight:.bold))
                     .frame(width:30).accessibilityHidden(true)
                 VStack(alignment:.leading,spacing:0) {
                     Text(mic.title).font(.display(27))
@@ -34,6 +39,7 @@ struct RadioView: View {
             .padding(14).frame(maxWidth:.infinity,alignment:.leading)
             .background(RoundedRectangle(cornerRadius:6).fill(radio.listening ? Palette.white : Palette.raised))
             .accessibilityElement(children:.combine)
+            }.buttonStyle(PressStyle()).disabled(!b.connected || radio.locked).accessibilityHint("Opens the microphone for one question")
             if !radio.prompt.isEmpty { Text(radio.prompt).font(.text(14)).foregroundColor(Palette.muted) }
 
             VStack(alignment:.leading,spacing:8) {
@@ -68,6 +74,7 @@ struct RadioView: View {
                 Toggle("Important calls only",isOn:$radio.quiet)
                 Toggle("Mute voice",isOn:$radio.muted)
             }.font(.text(16)).tint(Palette.green)
+            TalkRow(button:radio.talkButton) { wheel = true }
             VoiceRow(voice:radio.voice) { choosing = true }
             Panel {
                 DisclosureGroup("Things you can say",isExpanded:$phrases) {
@@ -88,5 +95,6 @@ struct RadioView: View {
                 .font(.text(13)).foregroundColor(Palette.muted)
         }
         .sheet(isPresented:$choosing) { VoicePage(radio:radio) }
+        .sheet(isPresented:$wheel) { TalkPage(radio:radio) }
     }
 }

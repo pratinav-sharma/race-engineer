@@ -39,6 +39,17 @@ To sell it for real:
 3. Expect an estimated P8 exit with room on both sides. Try “And the other one?” to compare an overcut. Try “Tire life” or “Can we make it to the end?” The demo is scripted and its result does not depend on your choices.
 4. Open **Demo debrief** after the P5 finish. Look for the position gained on lap four and pace changes between clean laps. Exit demo to receive PS5 data. The rehearsal leaves the saved live report intact.
 
+## Talk from the wheel
+
+Press a button on your wheel or controller, wait for the tone and ask. It works with hands-free on or off, and without saying “Engineer”.
+
+1. In the game open Settings, then **Controls, Vibration and Force Feedback**, and give **UDP Action 1** a button you don't use. Any of the 12 UDP actions works.
+2. In Apex open **Radio**, then **Wheel button**. Go on track and press it. Apex saves it.
+
+Tap and ask, or hold the button while you talk and let go to get the answer sooner. A second press cancels, or sends what you have already said. The press cuts off the engineer, except over a safety car or red flag. Lap calls and tactics wait until you are done. An answer comes right away rather than at the next straight. If Apex does not understand, it asks once more. Two falling notes mean it heard nothing within six seconds.
+
+After a press Apex reads questions more loosely than in hands-free, so “um, give me the gap” works. The throttle, brake and pause buttons cannot be used. Buttons come from the game's own `BUTN` event, so nothing plugs into the phone.
+
 ## Safety car pit calls
 
 Apex prepares a decision every lap and says it with the alert: “Safety car. Box this lap for hards.” or “Safety car. Stay out.” It re-checks while the caution lasts and speaks again only if the answer changes for three seconds. If racing is about to resume before you have stopped, it takes the box call back. Ask “What if there’s a safety car?” while green, “Should we box?” during one, and “Why?” for the reason.

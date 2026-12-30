@@ -180,6 +180,13 @@ static int special(Race *r,const uint8_t *p,double now){
     }
     return ACCEPT;
 }
+int buttonState(const uint8_t *p,int n,ButtonState *out){
+    if(!p||!out||n<29)return 0;
+    const Layout *l=layout(u16(p));
+    if(!l||n!=l->sizes[3]||p[5]!=1||p[6]!=3||memcmp(p+29,"BUTN",4))return 0;
+    *out=(ButtonState){.uid=u32(p+7)|((uint64_t)u32(p+11)<<32),.frame=u32(p+23),.held=u32(p+33)};
+    return 1;
+}
 int feed(Race *r,const uint8_t *p,int n,double now){
     if(!r||!p||n<29||!isfinite(now)||now<=0)return 0;
     int format=u16(p);

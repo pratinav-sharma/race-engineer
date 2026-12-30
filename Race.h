@@ -45,6 +45,9 @@ int feed(Race *r,const uint8_t *p,int n,double now);
 Car carAt(const Race *r,int slot); // Zero-based slot. Out of range returns an empty car.
 TyreSet tyreSetAt(const Race *r,int index);
 int modernF1(const Race *r); // Cars whose battery reads against a 4 MJ store.
+// Buttons held right now. Read apart from the race, so a press can never disturb it.
+typedef struct { uint64_t uid; uint32_t frame, held; } ButtonState;
+int buttonState(const uint8_t *p,int n,ButtonState *out);
 int fresh(const Race *r,int id,double now);
 int radioClear(const Race *r,double now);
 int lapRadioKind(const Race *r,double now,int quiet);

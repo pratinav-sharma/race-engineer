@@ -141,6 +141,12 @@ final class Commands {
     private var lastPartial = 0.0
     var isRunning: Bool { tapped && engine.isRunning }
     private var requireEngineer = false
+    // A wheel button opened the mic. Holding it down waits for the release before answering.
+    private var direct = false
+    var holding = false
+    private(set) var heard = false
+    private var phrase = ""
+    private var closing = false
     private var failures = 0
     private var started = 0.0
     private var now: Double { ProcessInfo.processInfo.systemUptime }
@@ -159,6 +165,22 @@ final class Commands {
         task?.cancel()
         task = nil
         request = nil
+    }
+    // The driver let go. Answer with what was said instead of waiting for silence.
+    func close() {
+        guard tapped, !closing else { return }
+        closing = true
+        holding = false
+        engine.inputNode.removeTap(onBus: 0)
+        request?.endAudio()
+        let token = generation
+        DispatchQueue.main.asyncAfter(deadline: .now()+0.8) { [weak self] in
+            guard let self, self.generation == token else { return }
+            self.finish(intent: self.understood)
+        }
+    }
+    private var understood: RadioIntent? {
+        direct ? RadioIntent.direct(phrase) : RadioIntent.parse(phrase, requireEngineer: requireEngineer)
     }
     private func finish(_ error: String? = nil, intent: RadioIntent? = nil) {
         let respond = callback
@@ -182,10 +204,18 @@ final class Commands {
         }
     }
 
-    func begin(requireEngineer: Bool, _ done: @escaping (String?,RadioIntent?) -> Void) {
+    var allowed: Bool {
+        SFSpeechRecognizer.authorizationStatus() == .authorized && AVAudioSession.sharedInstance().recordPermission == .granted
+    }
+
+    func begin(requireEngineer: Bool, direct: Bool = false, _ done: @escaping (String?,RadioIntent?) -> Void) {
         cancel()
         callback = done
         self.requireEngineer = requireEngineer
+        self.direct = direct
+        heard = false
+        closing = false
+        phrase = ""
         let token = generation
         guard let recognizer, recognizer.supportsOnDeviceRecognition, recognizer.isAvailable,
               SFSpeechRecognizer.authorizationStatus() == .authorized,
@@ -220,6 +250,10 @@ final class Commands {
                 DispatchQueue.main.async {
                     guard let self, self.generation == token else { return }
                     if error != nil && result == nil {
+                        if self.direct {
+                            self.finish(intent: self.heard ? self.understood : nil)
+                            return
+                        }
                         self.failures = self.now - self.started < 2 ? self.failures + 1 : 0
                         self.retryAt = self.now + Double(1 << min(self.failures, 3)) * 0.25
                         if self.failures >= 4 {
@@ -233,11 +267,12 @@ final class Commands {
                     self.lastPartial = self.now
                     self.revision += 1
                     let revision = self.revision
-                    let phrase = result.bestTranscription.formattedString
+                    self.phrase = result.bestTranscription.formattedString
+                    self.heard = true
                     let delay = result.isFinal || error != nil ? 0.0 : 0.6
                     DispatchQueue.main.asyncAfter(deadline: .now()+delay) { [weak self] in
-                        guard let self, self.generation == token, self.revision == revision else { return }
-                        self.finish(intent: RadioIntent.parse(phrase, requireEngineer: self.requireEngineer))
+                        guard let self, self.generation == token, self.revision == revision, !self.holding || delay == 0 else { return }
+                        self.finish(intent: self.understood)
                     }
                 }
             }
