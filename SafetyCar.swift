@@ -151,10 +151,15 @@ struct SafetyCarPlan {
             let other = sets.filter { !compounds.contains($0.compound) }
             if !other.isEmpty { sets = other }
         }
+        // Name the race plan's tires, so every call agrees on the next set.
+        let agreed = r.ownPlan != 0 ? sets.filter { $0.compound == r.ownCompound }.max(by: { $0.life < $1.life }) : nil
+        // Close to its lap, a one-stop plan has already checked the set against our own wear.
+        let near = r.ownStops == 1 && Int(r.ideal)-Int(r.lap) <= Self.nearWindow
+        if let agreed, agreed.life >= laps || near { return (true,agreed.compound,true) }
         if let best = sets.filter({ $0.life >= laps }).min(by: { $0.compound < $1.compound }) {
             return (true,best.compound,true)
         }
-        return (true,sets.max(by: { $0.life < $1.life })?.compound,false)
+        return (true,(agreed ?? sets.max(by: { $0.life < $1.life }))?.compound,false)
     }
 
     // The next lap whose pit entry can still be made after hearing the call.
