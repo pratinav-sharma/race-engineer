@@ -532,11 +532,11 @@ int strategyPacket(int tick,int id,uint8_t *p,int cap){
     int stopped=tick>=425;
     uint8_t *a=p+29;
     float progress=tick<180?tick/60.f:tick<430?3+(tick-180)/250.f:4+(tick-430)/60.f;
-    // The pass for P5, down the right of the car ahead.
+    // The pass for P5, down the right of the car leaving the pits.
     if(id==0){
         memset(a,0,60*22);
         putCar(a,0,0,0);
-        if(tick>=390&&tick<470)putCar(a,tick<430?2:1,0.5f*(430-tick),-2.6f);
+        if(tick>=475&&tick<530)putCar(a,2,0.5f*(488-tick),-2.6f);
     }else if(id==1){
         p[32]=6;p[682]=4;p[683]=5;p[684]=8;
     }else if(id==2){
@@ -547,6 +547,7 @@ int strategyPacket(int tick,int id,uint8_t *p,int cap){
             {395,5,{2,0,1,3,4},{0,1200,4500,10500,9000}},
             {425,5,{2,0,1,3,4},{0,1200,4500,32500,9000}},
             {465,5,{2,1,0,3,4},{0,5700,17500,15000,9000}},
+            {488,5,{2,0,1,3,4},{0,300,6400,8000,9000}},
             {580,5,{0,2,1,3,4},{6000,1400,5000,8000,9000}},
         };
         static const struct{int slot,in,out;} lane[]={{1,80,100},{3,385,405},{4,385,405},{0,410,440},{1,450,475},{2,455,475}};
