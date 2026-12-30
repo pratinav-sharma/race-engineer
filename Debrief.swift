@@ -46,6 +46,18 @@ struct Debrief: Codable, Equatable {
         }
     }
 
+    // One thing the engineer said, and what came of it. CallScore fills these in.
+    struct Call: Codable, Equatable, Identifiable {
+        enum State: String, Codable { case open, scored, void }
+        let id: Int, lap: Int
+        let about, move, text: String
+        var followed: Bool? // Nil until decided, or when telemetry can't show it.
+        var won = [Int](), lost = [Int]() // Car slots passed and lost to.
+        var state = State.open
+        var why: String? // Reason for no score.
+    }
+    var calls: [Call]? // Missing from debriefs saved before calls were scored.
+
     private(set) var session: UInt64?
     private(set) var player: Int32?
     private(set) var laps: [Lap] = []

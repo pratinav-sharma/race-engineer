@@ -11,7 +11,7 @@ The first launch asks which device you play on and shows the exact settings to e
 - **Race** shows one large call and its reason. Solid red means act now. Turn the phone sideways to prop it by the TV.
 - **Strategy** has the pit plan, rejoin estimate, undercut and overcut, race goal, **Advise me** and tactics settings.
 - **Radio** has the question buttons, recent calls, hands-free, mute and voice settings.
-- **Debrief** has the position chart and lap list.
+- **Debrief** has the engineer's scorecard, the position chart and the lap list.
 - Tap the connection label at the top of Race for the address, demos, **Restart**, **Record** and **Set up a device**.
 
 Player accounts are built but not live yet. When you run from Xcode, sign in with any email and the code 123456 to try them. See [ACCOUNTS.md](ACCOUNTS.md).
@@ -38,6 +38,18 @@ To sell it for real:
 2. On lap four, wait for the lap call to finish. Say “Undercut”. When Apex asks how many seconds the stop costs, answer “Twenty seconds” within 15 seconds. With **Require “Engineer” first**, prefix both phrases with “Engineer”. You can also open **Strategy**, choose 20 seconds and tap Undercut.
 3. Expect an estimated P8 exit with room on both sides. Try “And the other one?” to compare an overcut. Try “Tire life” or “Can we make it to the end?” The demo is scripted and its result does not depend on your choices.
 4. Open **Demo debrief** after the P5 finish. Look for the position gained on lap four and pace changes between clean laps. Exit demo to receive PS5 data. The rehearsal leaves the saved live report intact.
+
+## The engineer's scorecard
+
+After a race, Debrief lists each pit call the engineer made, whether you followed it, and how many places it won or lost. The total counts only calls you followed, and each rival counts once.
+
+- A stop drops you down the order until others stop too, so Apex doesn't score it straight away. Each rival is settled a full lap after both cars have made the same number of stops, or at the flag. Rivals that had already stopped are compared as if you had paid for your stop.
+- Staying out is compared only with cars that stopped while the call was live. If nobody did, it changed nothing.
+- **Followed** means a stop by the end of the next lap for a box call, or no stop until green for “Stay out” under caution. An attack counts as followed when the battery goes to overtake. Telemetry can't show whether you followed a defend call, so those never count in the total.
+- A flashback takes back the calls made after the point it returns to. A red flag or a retirement leaves open calls unscored.
+- It can't tell you how the other choice would have gone. This is tested with synthetic races and hasn't been checked against a recorded one.
+
+To score a new kind of call, pass its `Advice` to `score(_:about:)` in `Apex.swift` where it is spoken. Calls that go through `report(_:for:topic:usedAI:)` are scored already.
 
 ## Safety car pit calls
 

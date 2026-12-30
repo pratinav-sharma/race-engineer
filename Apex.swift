@@ -103,6 +103,8 @@ final class Radio: ObservableObject {
     private var session: UInt64 = 0
     private var liveReport = Debrief()
     private var demoReport = Debrief()
+    private var liveScore = CallScore()
+    private var demoScore = CallScore()
     @Published private(set) var report = Debrief.loadLatest()
     private var pitStrategy = PitStrategy()
     private var safety = SafetyCarPlan()
@@ -355,6 +357,7 @@ final class Radio: ObservableObject {
         advice = result
         lastAdvice = (situation,now,topic)
         adviceSource = usedAI ? "On-device AI" : "Local rules"
+        score(result,about:topic.rawValue)
         say(result.call)
     }
 
@@ -456,25 +459,36 @@ final class Radio: ObservableObject {
         } else if kind > 0 {
             answer(kind,urgent:false)
             routine = true
+            if windowOK(&race,time) != 0, race.ideal == race.lap { score(Advice(.box,"Planned stop this lap.",""),about:"plan") }
         }
+    }
+    // Remember a call that was just spoken, so the debrief can judge it.
+    private func score(_ call: Advice, about topic: String) {
+        if demo { demoScore.called(call,about:topic,race:race,at:now) }
+        else { liveScore.called(call,about:topic,race:race,at:now) }
     }
     private func updateReport(packet: Int, event: Int32, at time: Double) {
         if demo {
             demoReport.observe(race,packet:packet,event:event,at:time)
-            if packet == 2 && report.laps.count != demoReport.laps.count { report = demoReport }
+            demoScore.observe(race,packet:packet,at:time)
+            demoReport.calls = demoScore.calls
+            if packet == 2 && (report.laps.count != demoReport.laps.count || report.calls != demoReport.calls) { report = demoReport }
             return
         }
         let prior = liveReport.session
         let driver = liveReport.player
         let count = liveReport.laps.count
         let finished = liveReport.finished
+        let calls = liveReport.calls
         liveReport.observe(race,packet:packet,event:event,at:time)
         guard packet == 2 else { return }
+        liveScore.observe(race,packet:packet,at:time,saved:liveReport.session == race.uid ? liveReport.calls : nil)
+        if liveScore.session == liveReport.session { liveReport.calls = liveScore.calls }
         if pass == .needed { changeRaces { $0.count(liveReport,in:race.uid,of:Int(race.total)) } }
         if prior != liveReport.session || driver != liveReport.player {
             report = liveReport
         }
-        guard count != liveReport.laps.count || finished != liveReport.finished else { return }
+        guard count != liveReport.laps.count || finished != liveReport.finished || calls != liveReport.calls else { return }
         var snapshot = liveReport
         snapshot.interrupt()
         report = snapshot
@@ -572,6 +586,7 @@ final class Radio: ObservableObject {
         strategyDemo = simulated && strategy
         demo = simulated
         demoReport = Debrief()
+        demoScore = CallScore()
         updateLock()
         if !simulated && !liveReport.hasData { liveReport = Debrief.loadLatest() }
         report = simulated ? demoReport : liveReport
@@ -651,6 +666,7 @@ final class Radio: ObservableObject {
         if code == FULL_SC || code == VIRTUAL_SC, tacticalCalls,
            let snapshot = situation(at:time), let call = snapshot.safetyCar, !snapshot.inPit {
             cautionRadio.announced(call.move,stops:race.stops)
+            score(call,about:StrategyTopic.safetyCar.rawValue)
             say((code == FULL_SC ? "Safety car. " : "Virtual safety car. ") + call.call,urgent:true)
             conversation.remember(.strategy(.safetyCar),state:snapshot,move:call.move,at:time)
             show(call,for:snapshot,topic:.safetyCar,at:time)
@@ -660,6 +676,7 @@ final class Radio: ObservableObject {
         if code == RETURN_SC || code == END_VSC, !locked, race.pit == 0,
            safety.advice(race,at:time)?.move != .box, cautionRadio.withdraw(stops:race.stops) {
             say((code == RETURN_SC ? "Safety car coming in." : "Virtual safety car ending.") + " Stay out.",urgent:true)
+            score(Advice(.stayOut,"Stay out.",""),about:StrategyTopic.safetyCar.rawValue)
             return
         }
         answer(code,urgent:true)
