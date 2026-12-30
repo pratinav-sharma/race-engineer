@@ -59,6 +59,10 @@ import Foundation
         // Hovering at the edge doesn't make it chatter.
         expect(calls(4) { [(5.6+0.5*sin($0*9),2.5,0)] }.map { String($0.dropFirst(4)) },["Car right."])
 
+        expect(calls(8) { [(1,7+0.4*sin($0*3),0)] },["1.1 Car right.","6.1 Still right."])
+        // Closing hard, then settling just behind, is one call and not a false clear.
+        expect(calls(4) { [($0 < 0.2 ? -9+10*$0 : -7,-2.5,$0 < 0.2 ? 10 : 0)] },["0.1 Car left."])
+
         // A new car cuts in. Old news waits for the engineer, and is dropped if that takes too long.
         expect(calls(6,busy:{ $0 < 4.5 },pass),["1.1 Car left.","4.5 Clear."])
         expect(calls(9,busy:{ $0 < 7 },pass),["1.1 Car left."])

@@ -1,5 +1,10 @@
 @main struct CommandTests {
     static func main() {
+        // The spotter can speak over a question.
+        for phrase in ["Car left. What’s the gap?","what’s the car right gap","what’s the gap still left clear"] {
+            precondition(RadioIntent.parse(phrase,requireEngineer:false) == .ask(.gaps),phrase)
+        }
+        precondition(RadioIntent.parse("Both sides.",requireEngineer:false) == nil)
         let examples: [(String, RadioIntent)] = [
             ("What’s the gap behind?", .ask(.gaps)), ("tyre wear", .ask(.tyres)),
             ("pit plan", .ask(.plan)), ("E.R.S.", .ask(.battery)),

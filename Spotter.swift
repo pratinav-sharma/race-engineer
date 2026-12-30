@@ -12,9 +12,12 @@ struct Spotter {
     }
 
     // Metres between car centres. An F1 car is about 5.5 long and 2 wide.
-    private static let overlap = 5.5, apart = 6.3, inside = 1.2, wide = 7.0
+    private static let overlap = 5.5, apart = 6.3
+    // Once a side is called it takes more to clear it, so a car at the edge isn't called over and over.
+    private static let inside = 1.2, wide = 7.0, insideHeld = 0.8, wideHeld = 8.5
     // The time a call takes to be heard, so a closing car is called that much sooner.
-    private static let lead = 0.3, longestLead = 3.0
+    private static let lead = 0.3, longestLead = 3.0, expected = 9.0
+    private static let leadAgain = 3.0 // After a clear, wait for a real overlap this long.
     private static let tooFast = 20.0 // Metres a second. Gone before the words are out.
     private static let slowest = 8.0
     private static let clearAfter = 0.35, reminder = 5.0, patience = 2.0
@@ -23,10 +26,12 @@ struct Spotter {
         var since: Double? // When a car first showed here. Two packets must agree.
         var seen = -1.0
         var active = false
+        var arrived = false // Really alongside, not just about to be.
+        var cleared = -100.0
 
         mutating func note(entering: Bool, holding: Bool, at time: Double) {
             if active {
-                if holding { seen = time } else if time-seen >= Spotter.clearAfter { self = Flank() }
+                if holding { seen = time } else if time-seen >= Spotter.clearAfter { self = Flank(cleared:time) }
             } else if !entering {
                 since = nil
             } else if let since, time > since {
@@ -67,17 +72,22 @@ struct Spotter {
             let along = Double(other.along), across = Double(other.across), closing = Double(other.closing)
             guard abs(along) < 40 else { continue }
             near = true
-            guard abs(across) >= Self.inside, abs(across) <= Self.wide else { continue }
-            let approaching = along*closing < 0
+            let flank = across < 0 ? left : right
+            guard abs(across) >= (flank.active ? Self.insideHeld : Self.inside),
+                  abs(across) <= (flank.active ? Self.wideHeld : Self.wide) else { continue }
+            let approaching = along*closing < 0 && time-flank.cleared >= Self.leadAgain
             let gap = abs(along)-(approaching ? min(abs(closing)*Self.lead,Self.longestLead) : 0)
             let enters = gap < Self.overlap && abs(closing) < Self.tooFast
-            let holds = enters || abs(along) < Self.apart
+            let holds = enters || abs(along) < (flank.arrived ? Self.apart : Self.expected)
+            let level = abs(along) < Self.overlap
             if across < 0 {
                 entering.left = entering.left || enters
                 holding.left = holding.left || holds
+                left.arrived = left.arrived || (left.active && level)
             } else {
                 entering.right = entering.right || enters
                 holding.right = holding.right || holds
+                right.arrived = right.arrived || (right.active && level)
             }
         }
         left.note(entering:entering.left,holding:holding.left,at:time)

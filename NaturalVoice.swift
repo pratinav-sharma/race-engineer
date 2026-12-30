@@ -206,6 +206,8 @@ final class LinePlayer {
     private var complete = false
     private var over = false
     private var held = false
+    private var heldSince = 0.0
+    private var lost = 0.0 // Time spent paused since the end was last worked out.
 
     // `done` is called once, with false if the line should be said again, for example after a
     // headphone change. A phone call or Siri ends the line for good.
@@ -239,25 +241,31 @@ final class LinePlayer {
         if waiting == 0 { close(queued > 0); return }
         play()
         // The system may never report the end. Don't let that silence the radio.
-        expire(after: Double(queued)/NaturalVoice.sampleRate + 3)
+        expire(after: Double(queued)/NaturalVoice.sampleRate + 1)
     }
 
     private func expire(after delay: Double) {
         DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, !self.over else { return }
-            if self.held { self.expire(after: delay) } else { self.close(true) }
+            let more = self.held ? 1 : self.lost
+            guard more > 0 else { self.close(true); return }
+            if !self.held { self.lost = 0 }
+            self.expire(after: more)
         }
     }
 
     // Pause for the spotter. The line keeps being made meanwhile.
     func hold() {
+        guard !held else { return }
         held = true
+        heldSince = ProcessInfo.processInfo.systemUptime
         if engine.isRunning { node.pause() }
     }
 
     func release() {
         guard held, !over else { return }
         held = false
+        lost += ProcessInfo.processInfo.systemUptime - heldSince
         if engine.isRunning { node.play(); return }
         if complete || Double(queued) >= NaturalVoice.sampleRate*NaturalVoice.headStart { play() }
     }
@@ -321,6 +329,8 @@ final class SpotPlayer {
         engine.attach(node)
         engine.connect(node, to: engine.mainMixerNode, format: format)
     }
+
+    var isRunning: Bool { engine.isRunning }
 
     // Also recovers after a headphone change, which stops the engine.
     @discardableResult func start() -> Bool {

@@ -82,6 +82,7 @@ final class Radio: ObservableObject {
     @Published private(set) var alongside = Spotter.Side.none
     private var spotter = Spotter()
     private var armedUntil = 0.0
+    private var armAfter = 0.0
     @Published var useAI = true {
         didSet { cancelRequest() }
     }
@@ -213,7 +214,9 @@ final class Radio: ObservableObject {
         guard !muted else { return }
         do {
             if spotter.near {
-                if armedUntil == 0 {
+                // A phone call or new headphones can stop the sound output.
+                if armedUntil == 0 || (!voice.isArmed && time >= armAfter) {
+                    armAfter = time + 1
                     let audio = AVAudioSession.sharedInstance()
                     if !handsFree { try audio.setCategory(.playback, options: [.mixWithOthers]) }
                     try audio.setActive(true)
@@ -221,7 +224,7 @@ final class Radio: ObservableObject {
                 }
                 armedUntil = time + 15
             }
-            // The microphone stays on. No question sounds like a spotter call.
+            // The microphone stays on, and these words are taken out of what it hears.
             if let call { voice.cutIn(call.rawValue) }
         } catch { note = error.localizedDescription }
     }

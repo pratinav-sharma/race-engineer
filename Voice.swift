@@ -42,6 +42,7 @@ final class EngineerVoice: ObservableObject {
     // The spotter cuts in with its own player. The engineer pauses for it, then carries on.
     private let spotPlayer = SpotPlayer()
     private let spotSynth = AVSpeechSynthesizer()
+    private let spotEnd = SpeechEnd()
     private var spot = 0
     private(set) var spotting = false
     private var pausedClip: AVAudioPlayer?
@@ -56,6 +57,7 @@ final class EngineerVoice: ObservableObject {
     // `quickLines` are prepared first, because they are said with no time to spare.
     init(renderer: LineRenderer? = nil, quickLines: [String] = []) {
         natural = NaturalVoice(renderer: renderer, fixedLines: quickLines + Self.clips.keys.sorted())
+        spotSynth.delegate = spotEnd
         refresh()
     }
 
@@ -176,6 +178,7 @@ final class EngineerVoice: ObservableObject {
 
     // Get the sound output running while a car is near, so the call itself starts at once.
     func arm() { if useNatural { spotPlayer.start() } }
+    var isArmed: Bool { !useNatural || spotPlayer.isRunning }
     func disarm() {
         if spotting { endSpot() }
         spotPlayer.stop()
@@ -201,8 +204,10 @@ final class EngineerVoice: ObservableObject {
         let utterance = AVSpeechUtterance(string: call)
         utterance.voice = self.current
         utterance.rate = 0.55
+        spotEnd.watch(utterance, finished)
         spotSynth.speak(utterance)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 1.1, execute: finished)
+        // The system may never report the end.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.5, execute: finished)
     }
 
     private func endSpot() {
@@ -232,5 +237,20 @@ final class EngineerVoice: ObservableObject {
         let utterance = AVSpeechUtterance(string: message)
         utterance.voice = current
         synth.speak(utterance)
+    }
+}
+
+// Reports when one spoken line has been said in full.
+private final class SpeechEnd: NSObject, AVSpeechSynthesizerDelegate {
+    private var line: AVSpeechUtterance?
+    private var done: (() -> Void)?
+
+    func watch(_ utterance: AVSpeechUtterance, _ done: @escaping () -> Void) {
+        line = utterance
+        self.done = done
+    }
+
+    func speechSynthesizer(_ synthesizer: AVSpeechSynthesizer, didFinish utterance: AVSpeechUtterance) {
+        DispatchQueue.main.async { if self.line === utterance { self.done?() } }
     }
 }
