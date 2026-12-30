@@ -51,6 +51,10 @@ static int gapMS(const uint8_t *a){
     return a[16]<60 && u16(a+14)<60000 ? (int)u16(a+14)+60000*a[16] : 0;
 }
 static void updatePlan(Race *r){
+    if(r->ownPlan){
+        if(r->gameBlocked&&!r->pit&&r->gameIdeal>r->lap&&r->gameIdeal!=r->gameBlocked)r->gameBlocked=0;
+        return;
+    }
     if(r->blocked&&!r->pit&&r->ideal>r->lap&&r->ideal!=r->blocked)r->blocked=0;
 }
 static void useWindow(Race *r){
@@ -61,6 +65,9 @@ static void useWindow(Race *r){
     r->rejoin=r->ideal==r->gameIdeal?r->gameRejoin:0;
 }
 void setRacePlan(Race *r,int stops,int ideal,int latest,int compound){
+    // Remember a game target already served, so it stays silent if ours is withdrawn.
+    if(stops>=0&&!r->ownPlan)r->gameBlocked=r->blocked;
+    if(stops<0&&r->ownPlan)r->blocked=r->gameBlocked;
     r->ownPlan=stops>=0; r->ownStops=stops>0?stops:0; r->ownCompound=stops>0?compound:0;
     if(r->ownPlan){
         r->ideal=stops?ideal:0; r->latest=stops?latest:0;
@@ -164,7 +171,7 @@ static int laps(Race *r,const uint8_t *p,int index,double now){
         r->blocked=r->ideal?r->ideal:-1;
     }
     // A flashback to before the stop means it is still to come.
-    if(a[35]<r->stops)r->blocked=0;
+    if(a[35]<r->stops)r->blocked=r->gameBlocked=0;
     updatePlan(r);
     r->stops=a[35];
     if(r->lap<prev){
@@ -249,9 +256,10 @@ int feed(Race *r,const uint8_t *p,int n,double now){
             next.field[j].age=a[l->status*j+27];
         }
         a+=l->status*i;
-        next.fuel=real32(a+13); next.allowed=a[22]==1;
+        next.fuel=real32(a+13); next.fuelTank=real32(a+5); next.allowed=a[22]==1;
         next.compound=a[26]; next.age=a[27];
         next.energy=real32(a+37); next.mode=a[41];
+        if(!isfinite(next.fuelTank)||next.fuelTank<0||next.fuelTank>1000)next.fuelTank=0;
         if(!isfinite(next.energy)||next.energy<0||next.energy>10000000||
            !isfinite(next.fuel)||fabsf(next.fuel)>1000)return 0;
         break;
@@ -467,6 +475,7 @@ int strategyPacket(int tick,int id,uint8_t *p,int cap){
     int lap=tick<180?1+tick/60:tick<430?4:tick<490?5:6;
     int pos=lap>=5?5:6;
     uint8_t *a=p+29;
+    float progress=tick<180?tick/60.f:tick<430?3+(tick-180)/250.f:4+(tick-430)/60.f;
     if(id==1){
         p[32]=6;p[682]=4;p[683]=5;p[684]=8;
     }else if(id==2){
@@ -489,10 +498,11 @@ int strategyPacket(int tick,int id,uint8_t *p,int cap){
         if(tick>=90)front[35-57]=1;
         if(tick>=550)a[45]=3;
     }else if(id==7){
+        // Enough to finish with about 0.7 laps to spare.
+        putFloat(a+5,10.72f-1.6f*progress);
         a[27]=(uint8_t)(lap-1);
         putFloat(a+37,2800000-1500*tick);
     }else if(id==10){
-        float progress=tick<180?tick/60.f:tick<430?3+(tick-180)/250.f:4+(tick-430)/60.f;
         for(int i=0;i<4;i++)putFloat(a+4*i,20.f-2*i+progress*(5.f-i*0.5f));
     }else if(id==12){
         // Compressed like the laps: the soft lasts two, so our plan agrees with lap four.

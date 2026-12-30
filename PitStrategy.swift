@@ -134,6 +134,10 @@ struct PitStrategy {
                 undercutReason:under.reason,overcutReason:over.reason,trafficReason:rejoin.reason)
         }
         guard planned else {
+            if own, r.ownStops == 0 {
+                let done = Response("No more stops planned.","Our plan reaches the finish on these tires.")
+                return result(done,done,done)
+            }
             let missing = Response("What lap does the game suggest?","No confirmed game window for a strategy change.")
             return result(missing,missing,missing)
         }
@@ -192,7 +196,7 @@ struct PitStrategy {
         }
         let over: Response
         if r.latest <= r.lap || r.latest >= r.total || r.lap+1 >= r.total {
-            over = Response("No confirmed room to extend.","Need a valid game window covering a stop next lap.")
+            over = Response("No confirmed room to extend.","Need a valid pit window covering a stop next lap.")
         } else if lapsLeft < 2 {
             over = Response("Too little tire margin to extend.","Covering this lap and the next could take us above 65% wear.")
         } else if !gaining {

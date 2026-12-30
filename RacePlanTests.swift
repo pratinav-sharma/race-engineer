@@ -53,7 +53,7 @@ import Foundation
                 wear += rate[r.compound]!/4*(caution ? 0.3 : 1)
             }
             if let pit {
-                r.pit = 1; setRacePlan(&r,-1,0,0,0); r.lapDistance = 4900; send()
+                r.pit = 1; setRacePlan(&r,-1,0,0,0); r.blocked = r.ideal != 0 ? r.ideal : -1; r.lapDistance = 4900; send()
                 r.stops += 1; r.lap += 1; r.compound = pit; r.age = 0; wear = 0
                 if let i = spares.firstIndex(where: { $0.compound == pit }) { spares.remove(at:i) }
                 sendSets(); r.lapDistance = 100; send()
@@ -161,6 +161,39 @@ import Foundation
         precondition(d.safety.advice(d.r,at:d.time)!.call == "Box for \(name) if there's a safety car.")
     }
 
+    static func reviewed() {
+        // A served game target stays silent when our plan is withdrawn.
+        var d = Drive(total:26,[(18,26,24,600,0),(16,12,12,-600,0),(17,18,18,0,0)])
+        d.r.gameIdeal = 18; d.r.gameLatest = 20
+        d.lap(); d.lap(); d.send()
+        while Int(d.r.lap) < d.stops[0].lap { d.lap(); d.send() }
+        let tire = d.stops[0].compound
+        d.lap(pit:tire)
+        precondition(d.r.ownPlan == 1 && d.r.ownStops == 0 && d.r.blocked == 0)
+        // Nothing else asks for a stop our plan has dropped.
+        precondition(d.safety.owed(d.r) == nil)
+        precondition(PitStrategy().assess(d.r,at:d.time,lapsLeft:nil)?.call == "No more stops planned.")
+        setRacePlan(&d.r,-1,0,0,0)
+        precondition(d.r.blocked == 18 && windowOK(&d.r,d.time) == 0)
+
+        // A signal gap keeps the plan and the wear behind it.
+        d = Drive(total:26,[(18,26,24,600,0),(16,12,12,-600,0),(17,18,18,0,0)])
+        d.lap(); d.lap(); d.send()
+        let before = d.stops
+        d.time += 8; d.send()
+        precondition(d.stops == before && !before.isEmpty)
+        // Reopening after a stop does not demand a second compound again.
+        d = Drive(total:26,[(17,18,18,0,0),(18,26,24,600,0)],fitted:18)
+        d.r.lap = 16; d.r.stops = 1
+        d.lap(); d.lap(); d.lap(); d.send()
+        precondition(d.stops.isEmpty && d.r.ownPlan == 1)
+        // Every call names the plan's tire, even one already used.
+        d.safety = SafetyCarPlan(); d.r.stops = 0; d.r.compound = 17; d.sendSets()
+        setRacePlan(&d.r,2,Int32(d.r.lap+1),Int32(d.r.lap+2),17)
+        let set = d.safety.nextSet(d.r,laps:19,at:d.time)
+        precondition(set.compound == 17 && !set.covers)
+    }
+
     static func demo() {
         var live = Race(), plan = RacePlan(), safety = SafetyCarPlan(), radio = PlanRadio(), heard = [String]()
         var bytes = [UInt8](repeating:0,count:1460)
@@ -213,7 +246,7 @@ import Foundation
     }
 
     static func main() {
-        oneStop(); twoStops(); rules(); changes(); safetyCarAgrees(); demo(); steady(); speed()
+        oneStop(); twoStops(); rules(); changes(); safetyCarAgrees(); reviewed(); demo(); steady(); speed()
         print("Race plan checks passed — one stop, two stops, rules, changes, safety car, demo.")
     }
 }

@@ -87,6 +87,7 @@ struct SafetyCarPlan {
     }
     private var green: Green?
     private var used = [Int32:Set<Int32>]() // Dry compounds run, by the stops made before them.
+    private var started = false, unseen = false // Joined after a stop, so earlier tires are unknown.
     var pitEntry: Float? // Metres into the lap, once a car has been seen turning in.
 
     private static func dry(_ compound: Int32) -> Bool { (16...18).contains(compound) }
@@ -100,6 +101,7 @@ struct SafetyCarPlan {
     mutating func observe(_ state: Race, lapsLeft: Int?, at time: Double) {
         var r = state
         if let old = green, old.session != r.uid || old.driver != r.player { self = SafetyCarPlan() }
+        if !started { started = true; unseen = r.stops > 0 }
         // A flashback undoes later stints but not the ones already run.
         if let old = green {
             // A red flag allows new tires without a stop being counted. Nothing is owed after that.
@@ -122,7 +124,7 @@ struct SafetyCarPlan {
     }
 
     // Dry races normally need two compounds.
-    func needsChange(_ r: Race) -> Bool { compounds(r).count == 1 }
+    func needsChange(_ r: Race) -> Bool { !unseen && compounds(r).count == 1 }
     private func compounds(_ r: Race) -> Set<Int32> {
         var all = used.values.reduce(into:Set<Int32>()) { $0.formUnion($1) }
         if Self.dry(r.compound) { all.insert(r.compound) }
@@ -132,6 +134,7 @@ struct SafetyCarPlan {
     // The planned stop, including one whose lap has gone by without it. The game
     // drops its target then, but the stop is still to come.
     func owed(_ r: Race) -> Int? {
+        if r.ownPlan != 0, r.ownStops == 0 { return nil } // Our plan has dropped it.
         if let next = Self.target(r) { return next }
         guard let green, green.session == r.uid, green.driver == r.player, green.stops == r.stops,
               let missed = green.planned, r.lap < r.total, r.lap > missed || r.blocked != 0 else { return nil }
@@ -147,15 +150,15 @@ struct SafetyCarPlan {
         var sets = all.filter { $0.available != 0 && $0.fitted == 0 && Self.dry($0.compound) && $0.life > 0 }
         // Change compound if only one has been used.
         let compounds = compounds(r)
-        if compounds.count == 1 {
+        let agreed = r.ownPlan != 0 ? sets.filter { $0.compound == r.ownCompound }.max(by: { $0.life < $1.life }) : nil
+        if needsChange(r) {
             let other = sets.filter { !compounds.contains($0.compound) }
             if !other.isEmpty { sets = other }
         }
         // Name the race plan's tires, so every call agrees on the next set.
-        let agreed = r.ownPlan != 0 ? sets.filter { $0.compound == r.ownCompound }.max(by: { $0.life < $1.life }) : nil
-        // Close to its lap, a one-stop plan has already checked the set against our own wear.
-        let near = r.ownStops == 1 && Int(r.ideal)-Int(r.lap) <= Self.nearWindow
-        if let agreed, agreed.life >= laps || near { return (true,agreed.compound,true) }
+        // Close to its lap, the plan has already checked the set against our own wear.
+        let near = r.ownStops > 0 && Int(r.ideal)-Int(r.lap) <= Self.nearWindow
+        if let agreed, agreed.life >= laps || near { return (true,agreed.compound,agreed.life >= laps) }
         if let best = sets.filter({ $0.life >= laps }).min(by: { $0.compound < $1.compound }) {
             return (true,best.compound,true)
         }

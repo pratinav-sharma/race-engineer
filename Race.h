@@ -23,6 +23,7 @@ typedef struct {
     int player, called, penalty, tyres[4], temp[4], leftWing, rightWing;
     int compound, age, drs, allowed, mode, returning, red, formula;
     float energy, fuel, wearExact[4];
+    float fuelTank; // Kilograms, zero if unknown.
     int resultStatus, invalidLap;
     int rivalCar, rivalLap, rivalLastMS, rivalStops, rivalInvalid;
     int pitLossMS, trafficAheadMS, trafficBehindMS, trafficPosition;
@@ -34,7 +35,7 @@ typedef struct {
     TyreSet sets[TYRE_SETS]; // The player's own allocation.
     SetPace paces[TYRE_SETS]; // Same order as sets.
     // The game's own pit window. ideal, latest and rejoin hold the window in use.
-    int gameIdeal, gameLatest, gameRejoin;
+    int gameIdeal, gameLatest, gameRejoin, gameBlocked;
     int ownPlan, ownStops, ownCompound; // Our race plan is in use, its stops left, and the tires for the next.
     int format; // UDP format of this session, 2025 or 2026.
     // Car Telemetry 2, format 2026 only. Valid while packet 16 is fresh.

@@ -44,11 +44,14 @@ struct RacePlanPanel: View {
                             .overlay { if width > 16 { Text(name.prefix(1)).font(.display(15,.bold)).foregroundColor(Palette.carbon) } }
                             .offset(x:CGFloat(stint.from)*scale)
                     }
-                    Rectangle().fill(Palette.white).frame(width:3,height:28)
-                        .overlay { Rectangle().stroke(Palette.carbon,lineWidth:1) }
-                        .offset(x:CGFloat(max(lap-1,0))*scale-1)
                 }
-            }.frame(height:20)
+                .frame(height:20).frame(maxHeight:.infinity,alignment:.bottom)
+                // Above the bar, so it never covers a letter.
+                .overlay(alignment:.topLeading) {
+                    Image(systemName:"arrowtriangle.down.fill").font(.system(size:8)).frame(width:10,height:8)
+                        .foregroundColor(Palette.white).offset(x:CGFloat(max(lap-1,0))*scale-5)
+                }
+            }.frame(height:29)
             Text(note).font(.display(17,.bold)).frame(width:46,alignment:.trailing)
         }
         .foregroundColor(strong ? Palette.white : Palette.muted)

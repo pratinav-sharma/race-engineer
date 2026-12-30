@@ -61,8 +61,8 @@ struct RacePlan {
             session = r.uid
             driver = r.player
         }
-        guard r.race != 0, r.active != 0, modernF1(&r) != 0, fresh(&r,1,time) != 0, fresh(&r,2,time) != 0,
-              r.lap > 0, r.lap < r.total else { choice = nil; key = nil; return }
+        guard fresh(&r,1,time) != 0, fresh(&r,2,time) != 0 else { return }
+        guard r.race != 0, r.active != 0, modernF1(&r) != 0, r.lap > 0, r.lap < r.total else { choice = nil; key = nil; return }
 
         if r.lap != lap {
             // Only a lap watched from line to line can be measured.
@@ -287,7 +287,7 @@ struct RacePlan {
             while latest > 0, let slower = cost([Stop(lap:latest+1,compound:best.stops[0].compound)]+best.stops.dropFirst(),kept:true),
                   slower <= best.cost+Self.switchGain { latest += 1 }
             let other = options.filter { $0.stops.count != best.stops.count }.min { $0.cost < $1.cost }
-            let game = r.gameIdeal >= r.lap && r.gameIdeal < r.total && r.blocked == 0 ? Int(r.gameIdeal) : nil
+            let game = r.gameIdeal >= r.lap && r.gameIdeal < r.total && (r.ownPlan != 0 ? r.gameBlocked : r.blocked) == 0 ? Int(r.gameIdeal) : nil
             return Choice(best:best,other:other,latest:latest,made:Int(r.stops),lap:lap,total:total,
                           fitted:max(lap-Int(r.age)-1,0),compound:r.compound,
                           measuredLaps:rates.values.map(\.count).reduce(0,+),loss:loss,
@@ -321,7 +321,7 @@ extension RacePlan.Choice {
 
     func advice(at lap: Int) -> Advice {
         func when(_ stop: RacePlan.Stop) -> String {
-            stop.lap == lap ? "this lap" : stop.lap == lap+1 ? "next lap" : "on lap \(stop.lap)"
+            stop.lap <= lap ? "this lap" : stop.lap == lap+1 ? "next lap" : "on lap \(stop.lap)"
         }
         let stops = best.stops, call: String
         if stops.isEmpty {
