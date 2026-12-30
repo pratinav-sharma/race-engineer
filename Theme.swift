@@ -48,14 +48,14 @@ extension RaceCall.Kind {
         case .attack: return Palette.white
         case .caution: return Palette.yellow
         case .defend, .hold, .pitLane, .paused, .finish, .offline, .waiting: return Palette.raised
-        case .tires, .damage, .penalty, .rain: return Palette.panel
+        case .tires, .fuel, .damage, .penalty, .rain: return Palette.panel
         case .redFlag: return Palette.carbon
         }
     }
     var ink: Color {
         switch self {
         case .attack, .caution: return Palette.carbon
-        case .tires, .damage, .penalty: return Palette.amber
+        case .tires, .fuel, .damage, .penalty: return Palette.amber
         case .rain: return Palette.rain
         default: return Palette.white
         }
@@ -67,6 +67,7 @@ extension RaceCall.Kind {
         case .attack: return "arrow.up"
         case .defend: return "shield"
         case .hold: return "equal"
+        case .fuel: return "fuelpump.fill"
         case .tires, .damage, .penalty: return "exclamationmark.triangle"
         case .caution, .redFlag: return "flag"
         case .rain: return "drop"

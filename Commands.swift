@@ -83,6 +83,9 @@ enum RadioIntent: Equatable {
              "how are the tires", "how are my tyres", "how are the tyres": return .ask(.tyres)
         case "battery", "battery level", "energy", "ers", "e r s", "how much battery do i have",
              "how s my battery", "what s my battery": return .ask(.battery)
+        case "fuel", "fuel level", "fuel status", "how s my fuel", "how s our fuel", "how s the fuel",
+             "how s fuel", "how much fuel is left", "am i good on fuel", "are we good on fuel",
+             "am i short on fuel", "are we short on fuel": return .strategy(.fuel,phrase)
         case "overtake", "overtake mode", "can i use overtake", "can i use overtake mode",
              "do i have overtake", "do i have overtake mode", "is overtake available",
              "is overtake mode available": return .ask(.overtake)
@@ -117,6 +120,7 @@ enum RadioIntent: Equatable {
            !tokens.isDisjoint(with:["end","finish","make","last","distance"]) && !tokens.contains("long") {
             return .strategy(.finish,phrase)
         }
+        if tokens.contains("fuel") { return .strategy(.fuel,phrase) }
         if tokens.contains("undercut") || phrase.contains("under cut") { return .strategy(.undercut,phrase) }
         if tokens.contains("overcut") || phrase.contains("over cut") { return .strategy(.overcut,phrase) }
         let topics: [(StrategyTopic,Set<String>)] = [
