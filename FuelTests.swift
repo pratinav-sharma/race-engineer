@@ -142,6 +142,60 @@ import Foundation
         d.laps(6)
         expect(d,[])
 
+        // The leader takes the flag first. The lap they save us must not come back.
+        withUnsafeMutableBytes(of:&d.r.field) { raw in raw.bindMemory(to:Car.self)[1].active = 0 }
+        d.laps(8)
+        expect(d,[])
+        // A broken distance from the network is ignored.
+        for bad in [Float.infinity, .nan, 1e30] {
+            withUnsafeMutableBytes(of:&d.r.field) { raw in
+                let cars = raw.bindMemory(to:Car.self)
+                cars[1].active = 1; cars[1].distance = bad
+            }
+            d.tick()
+        }
+
+        // Joining halfway round a lap, or losing the signal over the line, measures nothing false.
+        d = Drive(total:20,tank:24,burn:1.6,dash:-0.5)
+        d.r.lap = 5
+        d.burn = 0.8
+        d.lap()
+        precondition(d.answer!.reason.contains("game's figure"))
+        d.burn = 1.6
+        d.lap()
+        precondition(d.answer!.reason.hasPrefix("Burning 1.60"),d.answer!.reason)
+        d = Drive(total:20,tank:33,burn:1.6,dash:0.6)
+        d.laps(5)
+        d.time += 5; d.tank -= 2.4; d.r.lap += 1
+        d.tick()
+        precondition(d.answer!.reason.contains("game's figure"))
+        d.laps(2)
+        precondition(d.answer!.reason.hasPrefix("Burning 1.60"),d.answer!.reason)
+
+        // Close to zero, the game's figure is no reason to lift.
+        d = Drive(total:20,tank:33,burn:1.6,dash:-0.02)
+        d.tick()
+        precondition(d.answer?.call == "Fuel is just enough." && !d.watch.low(d.r,at:d.time))
+
+        // Late in the race, a driver who responds at once isn't nagged for the lap before.
+        d = Drive(total:10,tank:15.6,burn:1.6,dash:0.5)
+        d.clear = false
+        d.laps(7)
+        d.clear = true
+        d.burn = 1.45
+        d.laps(2)
+        precondition(d.heard == ["L8 Fuel is a quarter of a lap short. Lift and coast.",
+                                 "L9 Fuel is on target. Keep lifting."],"\(d.heard)")
+
+        // Saving asked for in the wet says nothing about dry pace.
+        d = Drive(total:20,tank:25,burn:1.3,dash:-1)
+        d.r.rain = 1
+        d.laps(3)
+        precondition(d.watch.saving)
+        d.r.rain = 0; d.burn = 1.5
+        d.laps(1)
+        precondition(!d.watch.saving && !d.heard.contains { $0.contains("good now") })
+
         // Fuel use turned off, stale data, and a new session.
         d = Drive(total:20,tank:10,burn:0,dash:0)
         d.laps(4)
