@@ -102,8 +102,8 @@ int main(void){
     assert(send(&t,6,sizeof t)==ACCEPT&&r.speed==321&&r.drs&&r.temp[3]==93&&radioClear(&r,now));
     t.cars[ME].steer=0.5f;
     assert(send(&t,6,sizeof t)==ACCEPT&&!radioClear(&r,now));
-    st.cars[ME]=(Status){.laps=1.5f,.visual=17,.age=4,.energy=2000000,.mode=3};
-    assert(send(&st,7,sizeof st)==ACCEPT&&r.fuel==1.5f&&r.compound==17&&r.age==4&&r.mode==3);
+    st.cars[ME]=(Status){.fuel=42.5f,.laps=1.5f,.visual=17,.age=4,.energy=2000000,.mode=3};
+    assert(send(&st,7,sizeof st)==ACCEPT&&r.fuel==1.5f&&r.fuelTank==42.5f&&r.compound==17&&r.age==4&&r.mode==3);
     says(REQUEST_ERS,"Battery about 50 percent.");
     d.cars[ME]=(Damage){.wear={10,11,12,13}};
     assert(send(&d,10,sizeof d)==ACCEPT&&r.wear==13&&r.wheel==3);

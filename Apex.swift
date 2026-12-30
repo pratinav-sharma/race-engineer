@@ -125,6 +125,7 @@ final class Radio: ObservableObject {
     @Published private(set) var pitAssessment: PitAssessment?
     @Published private(set) var pitLoss = 0
     private var stint = Stint()
+    private var fuel = FuelWatch() // Follows the session itself, so a pause keeps its laps.
     @Published private(set) var tireForecast: TireForecast?
     private var gapHistory = GapHistory()
     private var watch = TacticalWatch()
@@ -311,6 +312,7 @@ final class Radio: ObservableObject {
         let trends = gapHistory.changes(at:time)
         snapshot.forecast = stint.forecast(race,at:time)
         snapshot.pitAdvice = pitStrategy.assess(race,at:time,lapsLeft:snapshot.forecast?.lapsLeft)
+        snapshot.fuel = fuel.advice(race,at:time)
         snapshot.rivals = RivalWatch.tires(race,at:time)
         snapshot.rivalStop = rivals.standing(race) ?? rivals.recent(at:time)
         snapshot.safetyCar = safety.advice(race,at:time)
@@ -440,6 +442,14 @@ final class Radio: ObservableObject {
             var answered = current
             answered.rivalStop = call
             report(call,for:answered,topic:.rivalStop,usedAI:false)
+            return
+        }
+        let fuelClear = clear && time >= strategyAfter && rivals.standing(race) == nil
+        if tacticalCalls, let call = fuel.next(race,at:time,clear:fuelClear,quiet:quiet) {
+            watch.acknowledged(at:time)
+            var answered = current
+            answered.fuel = call
+            report(call,for:answered,topic:.fuel,usedAI:false)
             return
         }
         let canCall = clear && time >= strategyAfter && !quiet && tacticalCalls && !demo &&
@@ -602,6 +612,7 @@ final class Radio: ObservableObject {
         cautionRadio = CautionRadio()
         rivals = RivalWatch()
         meter = PitLossMeter()
+        fuel = FuelWatch()
         manualLoss = false
         stint = Stint()
         tireForecast = nil
@@ -767,6 +778,7 @@ final class Radio: ObservableObject {
         let packet = Int(data[data.startIndex+6])
         updateReport(packet:packet,event:event,at:time)
         updateCoach(packet:packet,at:time)
+        fuel.observe(race,packet:packet,event:event,at:time)
         stint.observe(race,packet:packet,event:event,at:time)
         pitStrategy.observe(race,packet:packet,event:event,at:time)
         updatePitLoss(packet:packet,at:time)
@@ -830,6 +842,7 @@ final class Radio: ObservableObject {
         coachRadio(time)
         updateMic(time)
         board = Board(race,time,trends:gapHistory.changes(at:time))
+        board.fuelLow = race.race != 0 && fuel.low(race,at:time)
         updateCall(time)
         status = demo ? "Demo" : (board.connected ? "Live" : "Waiting for lap data")
     }
