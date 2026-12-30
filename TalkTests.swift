@@ -40,6 +40,8 @@ import Foundation
         precondition(wheel.read(session:1,frame:6,held:5) == (1,0))
         precondition(wheel.read(session:1,frame:5,held:0) == (0,0))
         precondition(wheel.read(session:1,frame:7,held:1) == (0,4))
+        precondition(wheel.read(session:1,frame:7,held:1) == (0,0)) // Duplicated.
+        precondition(wheel.read(session:1,frame:8,held:1) == (1,0)) // The release was lost.
         precondition(wheel.read(session:2,frame:1,held:0) == (0,1))
 
         let name = "talk-tests-\(ProcessInfo.processInfo.processIdentifier)"
@@ -50,11 +52,14 @@ import Foundation
         UserDefaults(suiteName:name)!.removePersistentDomain(forName:name)
 
         var turn = TalkTurn(pressed:10,held:true)
-        precondition(turn.step(at:21,heard:false) == .wait && turn.step(at:22,heard:false) == .close)
+        precondition(turn.step(at:21,words:nil) == .wait && turn.step(at:22,words:nil) == .close)
         precondition(!turn.ends(releasedAt:10.2) && turn.ends(releasedAt:11))
         turn.opened = 10.5
-        precondition(turn.step(at:16,heard:false) == .wait && turn.step(at:16.5,heard:false) == .close)
-        precondition(turn.step(at:20,heard:true) == .wait && turn.step(at:22.5,heard:true) == .finish)
+        precondition(turn.step(at:16,words:nil) == .wait && turn.step(at:16.5,words:nil) == .close)
+        precondition(turn.step(at:20,words:19) == .wait && turn.step(at:22.5,words:22) == .finish)
+        precondition(turn.step(at:15,words:12.5) == .finish)
+        turn.held = false
+        precondition(turn.step(at:15,words:12.5) == .wait)
         let second = turn.again(at:12)!
         precondition(second.retried && !second.held && second.opened == nil && second.again(at:15) == nil)
 
@@ -66,10 +71,14 @@ import Foundation
             ("how long have my tires got left",.strategy(.tires,"how long have my tires got left")),
             ("the safety car is out",.strategy(.safetyCar,"safety car is out")),
             ("wing okay",.ask(.damage)),("my position",.ask(.status)),("20 seconds",.pitLoss(20,explicit:false)),
+            ("is he pitting",.strategy(.rivalStop,"he pitting")),
+            ("did the car behind pit",.strategy(.rivalStop,"did the car behind pit")),
+            ("I think he's closing",.strategy(.trendBehind,"i think he s closing")),
+            ("what lap are we on",.ask(.status)),("best lap so far",.ask(.pace)),
             ("quiet",.quiet),("why",.strategy(.explain,"why")),("stop listening",.micOff)
         ]
         for (phrase,intent) in examples { precondition(RadioIntent.direct(phrase) == intent,phrase) }
-        for phrase in ["","um","order me a pizza","hello there"] { precondition(RadioIntent.direct(phrase) == nil,phrase) }
+        for phrase in ["","um","order me a pizza","do I have a time penalty","hello there"] { precondition(RadioIntent.direct(phrase) == nil,phrase) }
         print("Wheel button checks passed.")
     }
 }

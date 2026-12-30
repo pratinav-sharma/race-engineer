@@ -45,29 +45,32 @@ struct WheelButtons {
     private var held: UInt32 = 0
 
     mutating func read(session: UInt64, frame: UInt32, held now: UInt32) -> (down: UInt32, up: UInt32) {
-        // UDP can deliver an old packet late. It must not press the button again.
-        guard session != self.session || frame >= self.frame else { return (0,0) }
+        // UDP can deliver an old packet late or twice. It must not press the button again.
+        guard session != self.session || frame > self.frame else { return (0,0) }
+        let same = session == self.session && now == held
         self.session = session
         self.frame = frame
         defer { held = now }
-        return (now & ~held,held & ~now)
+        // The game reports changes only. The same buttons again mean the release was lost.
+        return same ? (now,0) : (now & ~held,held & ~now)
     }
 }
 
 // One exchange with the engineer: a press, a question, and one more try if it was not understood.
 struct TalkTurn: Equatable {
-    static let silence = 6.0, longest = 12.0, hold = 0.5, waiting = 12.0
-    let pressed: Double
+    static let silence = 6.0, longest = 12.0, hold = 0.5, waiting = 12.0, pause = 2.5
+    var pressed: Double
     var held: Bool
     var opened: Double?
     var retried = false
 
     enum Step { case wait, finish, close }
     // Finish turns what was said into an answer. Close means nobody spoke.
-    func step(at time: Double, heard: Bool) -> Step {
+    func step(at time: Double, words: Double?) -> Step {
         guard let opened else { return time-pressed >= Self.waiting ? .close : .wait }
-        if !heard { return time-opened >= Self.silence ? .close : .wait }
-        return time-opened >= Self.longest ? .finish : .wait
+        guard let words else { return time-opened >= Self.silence ? .close : .wait }
+        // A long pause ends a held question too, in case the release never arrived.
+        return time-opened >= Self.longest || held && time-words >= Self.pause ? .finish : .wait
     }
     // A quick tap keeps listening. Letting go after holding means the question is over.
     func ends(releasedAt time: Double) -> Bool { held && time-pressed >= Self.hold }
@@ -95,21 +98,26 @@ extension RadioIntent {
         if has("rejoin","traffic") { return .strategy(.traffic,core) }
         if has("undercut") { return .strategy(.undercut,core) }
         if has("overcut") { return .strategy(.overcut,core) }
-        if has("catching","closing","gaining") { return .strategy(has("i","we","ahead","front") ? .trendAhead : .trendBehind,core) }
+        let rival = has("he","his","him","they","their","rival","rivals","behind","ahead")
+        if has("catching","closing","gaining") {
+            return .strategy(has("he","they","behind","me","us") ? .trendBehind : .trendAhead,core)
+        }
         if has("tires","tyres","tire","tyre","rubber","grip") {
-            if has("he","his","rival","rivals","they","their") { return .strategy(.rivals,core) }
+            if rival { return .strategy(.rivals,core) }
             if has("end","finish") { return .strategy(.finish,core) }
             if has("life","last","long","left") { return .strategy(.tires,core) }
             return .ask(.tyres)
         }
-        if has("pit","pitting","box","boxing","stop") { return .strategy(.stop,core) }
+        if has("pit","pits","pitted","pitting","box","boxed","boxing","stop","stopped","stopping") {
+            return .strategy(rival ? .rivalStop : .stop,core)
+        }
         if has("gap","gaps","interval","behind","ahead") { return .ask(.gaps) }
         if has("battery","energy","ers","charge") { return .ask(.battery) }
         if has("wing","damage","damaged") { return .ask(.damage) }
         if has("attack","push","defend","strategy","fight") { return .strategy(.battle,core) }
         if has("overtake") { return .ask(.overtake) }
-        if has("position","place","status","p") { return .ask(.status) }
-        if has("pace","lap","time") { return .ask(.pace) }
+        if has("pace") || ["last lap","best lap","lap time"].contains(where:core.contains) { return .ask(.pace) }
+        if has("position","place","status","p","lap","laps") { return .ask(.status) }
         return nil
     }
 }

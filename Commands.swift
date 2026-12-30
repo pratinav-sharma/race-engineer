@@ -138,7 +138,7 @@ final class Commands {
     private var generation = 0
     private var tapped = false
     private var revision = 0
-    private var lastPartial = 0.0
+    private(set) var lastPartial = 0.0 // When the newest words arrived.
     var isRunning: Bool { tapped && engine.isRunning }
     private var requireEngineer = false
     // A wheel button opened the mic. Holding it down waits for the release before answering.

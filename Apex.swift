@@ -106,6 +106,8 @@ final class Radio: ObservableObject {
     private var turn: TalkTurn? { didSet { if talking != (turn != nil) { talking = turn != nil } } }
     private var wheel = WheelButtons()
     private var askedByButton = false // The waiting strategy question came from the button.
+    private var alerting = false // The latest line is a safety car or red flag.
+    private var heldAlert: (code: Int32, expires: Double)?
     private let tones = RadioTones()
     private var resumeMic = false
     private var session: UInt64 = 0
@@ -190,6 +192,7 @@ final class Radio: ObservableObject {
         turn = nil
         voice.stop()
         routine = false
+        alerting = false
         strategyAfter = now + 6
         transcript.insert(message, at: 0)
         if transcript.count > 5 { transcript.removeLast() }
@@ -255,9 +258,21 @@ final class Radio: ObservableObject {
         !locked && !authorizing && timer != nil && last > 0 && UIApplication.shared.applicationState == .active &&
         race.paused == 0 && fresh(&race,1,time) != 0 && fresh(&race,2,time) != 0
     }
+    // The driver has the floor, except over a safety car or a red flag.
+    private func alertRunning(_ time: Double) -> Bool { time < alerts.holdUntil || alerting && voice.inCall }
+
     // Press to talk. A second press sends what was said, or cancels if nobody spoke.
     func talk(held: Bool = false) {
         let time = now
+        if let current = turn, current.retried, !commands.heard || !listening {
+            // Answering “Say again?” early is a fresh press, not a cancel.
+            turn?.pressed = time
+            turn?.held = held
+            commands.holding = held
+            if listening { turn?.opened = time } else if !alertRunning(time) { voice.stop(); micAfter = time + 0.15 }
+            updateMic(time)
+            return
+        }
         if turn != nil {
             if listening && commands.heard { commands.close() } else { endTurn() }
             return
@@ -265,11 +280,10 @@ final class Radio: ObservableObject {
         guard canTalk(time) else { return }
         guard commands.allowed else {
             allowTalking { [weak self] error in self?.prompt = error ?? "Ready. Press again to talk." }
-            say("Allow the microphone on your phone.",urgent:true)
+            if !alertRunning(time) { say("Allow the microphone on your phone.",urgent:true) }
             return
         }
-        // The driver has the floor, except over a safety car or a red flag.
-        if time >= alerts.holdUntil {
+        if !alertRunning(time) {
             let cut = voice.isSpeaking
             let lap = pendingLap
             silence()
@@ -290,9 +304,15 @@ final class Radio: ObservableObject {
     private func endTurn(tone: Bool = true) {
         guard turn != nil else { return }
         turn = nil
+        keepLapCall()
         pauseMic()
         if !handsFree { restorePlayback() }
         if tone && !muted { tones.play(.closed) }
+    }
+    // A lap call that waited for the driver still gets its turn, unless the lap has gone.
+    private func keepLapCall(_ lap: Int32? = nil) {
+        guard let lap = lap ?? pendingLap?.lap else { return }
+        pendingLap = (lap,now + 8)
     }
     private func readButtons(_ data: Data) {
         var state = ButtonState()
@@ -306,7 +326,9 @@ final class Radio: ObservableObject {
     private func answerTurn(_ intent: RadioIntent?) {
         let time = now
         let current = turn
+        let lap = pendingLap?.lap
         turn = nil
+        defer { keepLapCall(lap) }
         guard commands.heard || intent != nil else {
             if !handsFree { restorePlayback() }
             if !muted { tones.play(.closed) }
@@ -340,15 +362,14 @@ final class Radio: ObservableObject {
 
     private func updateMic(_ time: Double) {
         guard turn == nil ? canListen(time) : canTalk(time) else {
-            turn = nil
-            if listening { pauseMic(); restorePlayback() }
+            if turn != nil { endTurn() } else if listening { pauseMic(); restorePlayback() }
             return
         }
         if listening && !commands.isRunning {
             pauseMic()
             micAfter = time + (turn == nil ? 1 : 0.2)
         }
-        switch turn?.step(at:time,heard:commands.heard) {
+        switch turn?.step(at:time,words:commands.heard ? commands.lastPartial : nil) {
         case .close: endTurn(); return
         case .finish: commands.close()
         default: break
@@ -532,7 +553,7 @@ final class Radio: ObservableObject {
         let clear = radioClear(&race,time) != 0 && time >= alerts.holdUntil &&
                     !voice.inCall && pendingLap == nil && turn == nil && UIApplication.shared.applicationState == .active
         // Seconds count for a box order, so it goes ahead of lap calls.
-        let orderClear = radioClear(&race,time) != 0 && time >= alerts.holdUntil && (!voice.inCall || routine) &&
+        let orderClear = radioClear(&race,time) != 0 && time >= alerts.holdUntil && (!voice.inCall || routine) && turn == nil &&
                          UIApplication.shared.applicationState == .active
         if let pending = request {
             guard let result = pending.result(at:time,current:current) else {
@@ -581,13 +602,13 @@ final class Radio: ObservableObject {
     }
 
     private func updateLapCall(_ time: Double) {
-        guard let pendingLap else { return }
+        guard turn == nil, !askedByButton, let pendingLap else { return }
         guard pendingLap.lap == race.lap, time < pendingLap.expires,
               race.caution == 0, race.paused == 0, race.pit == 0 else {
             self.pendingLap = nil
             return
         }
-        guard turn == nil, !voice.inCall, time >= alerts.holdUntil, radioClear(&race,time) != 0 else { return }
+        guard !voice.inCall, time >= alerts.holdUntil, radioClear(&race,time) != 0 else { return }
         self.pendingLap = nil
         let kind = lapRadioKind(&race,time,quiet ? 1 : 0)
         // The game's own plan must not contradict a box order.
@@ -709,6 +730,7 @@ final class Radio: ObservableObject {
         gapHistory = GapHistory()
         last = 0
         alerts = AlertQueue()
+        heldAlert = nil
         tick = 0
         strategyDemo = simulated && strategy
         demo = simulated
@@ -768,6 +790,7 @@ final class Radio: ObservableObject {
     }
     private func expireSignal(_ time: Double) {
         guard last > 0, time-last >= 3 else { return }
+        endTurn()
         silence()
         last = 0
         resetStrategy()
@@ -787,7 +810,20 @@ final class Radio: ObservableObject {
     }
     private func deliver(_ event: Int32, at time: Double) {
         let code = nextAlert(&alerts,&race,event,time)
-        guard code > 0 else { return }
+        guard code > 0 else {
+            if turn == nil, !askedByButton, !voice.inCall, let waiting = heldAlert {
+                heldAlert = nil
+                if time < waiting.expires, race.pit == 0 { answer(waiting.code,urgent:true) }
+            }
+            return
+        }
+        // Damage and penalties can wait for the driver to finish. A safety car can't.
+        if turn != nil, code == WING || code == TIME_PENALTY {
+            heldAlert = (code,time + 15)
+            alerts.holdUntil = time
+            return
+        }
+        defer { alerting = code >= FULL_SC && code <= RED_FLAG }
         // One transmission for the hazard and the decision. Seconds matter here.
         if code == FULL_SC || code == VIRTUAL_SC, tacticalCalls,
            let snapshot = situation(at:time), let call = snapshot.safetyCar, !snapshot.inPit {
@@ -859,7 +895,11 @@ final class Radio: ObservableObject {
         } else if packet == 2 {
             gapHistory.record(race,at:time)
         }
-        if event == CANCEL_CALL { silence(); resetStrategy() }
+        if event == CANCEL_CALL {
+            // Entering the pits must not cut the driver off mid-question.
+            if turn == nil { silence() } else { pendingLap = nil }
+            resetStrategy()
+        }
         if event >= 4 && event <= 10 { resetStrategy() }
         deliver(event,at:time)
         if event == 2 {

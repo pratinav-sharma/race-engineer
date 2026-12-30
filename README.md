@@ -46,7 +46,7 @@ Press a button on your wheel or controller, wait for the tone and ask. It works 
 1. In the game open Settings, then **Controls, Vibration and Force Feedback**, and give **UDP Action 1** a button you don't use. Any of the 12 UDP actions works.
 2. In Apex open **Radio**, then **Wheel button**. Go on track and press it. Apex saves it.
 
-Tap and ask, or hold the button while you talk and let go to get the answer sooner. A second press cancels, or sends what you have already said. The press cuts off the engineer, except over a safety car or red flag. Lap calls and tactics wait until you are done. An answer comes right away rather than at the next straight. If Apex does not understand, it asks once more. Two falling notes mean it heard nothing within six seconds.
+Tap and ask, or hold the button while you talk and let go to get the answer sooner. A second press cancels, or sends what you have already said. The press cuts off the engineer, except over a safety car or red flag. Lap calls, tactics, damage and penalties wait until you are done. An answer comes right away rather than at the next straight. If Apex does not understand, it asks once more. Two falling notes mean it heard nothing within six seconds.
 
 After a press Apex reads questions more loosely than in hands-free, so “um, give me the gap” works. The throttle, brake and pause buttons cannot be used. Buttons come from the game's own `BUTN` event, so nothing plugs into the phone.
 

@@ -4,8 +4,9 @@ import SwiftUI
 // Two short tones: the mic is open, and the mic has closed with nothing heard.
 final class RadioTones {
     enum Tone { case open, closed }
-    private let up = RadioTones.player([880,1320])
-    private let down = RadioTones.player([660,440])
+    // Made on first use. Preparing sound at launch would stop the player's own music.
+    private lazy var up = RadioTones.player([880,1320])
+    private lazy var down = RadioTones.player([660,440])
 
     func play(_ tone: Tone) {
         let player = tone == .open ? up : down
@@ -32,9 +33,7 @@ final class RadioTones {
         text("RIFF"); word(36+samples.count); text("WAVEfmt "); word(16); half(1); half(1)
         word(Int(rate)); word(Int(rate)*2); half(2); half(16); text("data"); word(samples.count)
         file.append(samples)
-        let player = try? AVAudioPlayer(data:file,fileTypeHint:AVFileType.wav.rawValue)
-        player?.prepareToPlay()
-        return player
+        return try? AVAudioPlayer(data:file,fileTypeHint:AVFileType.wav.rawValue)
     }
 }
 
