@@ -97,6 +97,11 @@ struct Debrief: Codable, Equatable {
         return lines
     }
 
+    // Most pit lanes run past the timing line, so one stop can touch two laps.
+    static func stops(in laps: [Lap]) -> [Lap] {
+        laps.filter { lap in lap.pit && !laps.contains { $0.number == lap.number-1 && $0.pit } }
+    }
+
     func best(for lap: Lap) -> Lap? {
         guard lap.comparable else { return nil }
         return laps.filter {

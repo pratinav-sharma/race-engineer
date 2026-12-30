@@ -156,7 +156,7 @@ struct PositionChart: View {
                             Rectangle().fill(Palette.line).frame(height:1).offset(y:y(place,space.size))
                         }
                         line(space.size).stroke(Palette.white,style:StrokeStyle(lineWidth:3,lineJoin:.round))
-                        ForEach(laps.filter { $0.pit }) { lap in
+                        ForEach(Debrief.stops(in:laps)) { lap in
                             Circle().fill(Palette.panel).overlay(Circle().strokeBorder(Palette.white,lineWidth:3))
                                 .frame(width:12,height:12)
                                 .offset(x:x(lap.number+1,space.size)-6,y:y(lap.end,space.size)-6)
