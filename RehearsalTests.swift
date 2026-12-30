@@ -33,6 +33,7 @@ import Foundation
                       prompt.accepts(s,at:time+1) else { fatalError("Lost clarification") }
                 setPitLoss(&r,Int32(seconds*1000))
             }
+            if (240..<385).contains(tick) { precondition(r.trafficPosition == 8) } // The README walkthrough answers this late.
             if tick == 240 {
                 var s = RaceSituation.read(r,at:time,goal:.automatic)!
                 s.pitAdvice = pit.assess(r,at:time,lapsLeft:forecast?.lapsLeft)

@@ -488,12 +488,12 @@ int strategyPacket(int tick,int id,uint8_t *p,int cap){
         // we lead them at the flag. Slot 0 is ours, and the others at the back stop first.
         static const struct{int until,first,slot[5];unsigned gap[5];} order[]={
             {100,5,{2,0,1,3,4},{0,1200,2000,10500,9000}},
-            {310,5,{2,0,1,3,4},{0,1200,4500,10500,9000}},
+            {395,5,{2,0,1,3,4},{0,1200,4500,10500,9000}},
             {425,5,{2,0,1,3,4},{0,1200,4500,32500,9000}},
             {465,5,{2,1,0,3,4},{0,5700,17500,15000,9000}},
             {580,5,{0,2,1,3,4},{6000,1400,5000,8000,9000}},
         };
-        static const struct{int slot,in,out;} lane[]={{1,80,100},{3,300,320},{4,300,320},{0,410,440},{1,450,475},{2,455,475}};
+        static const struct{int slot,in,out;} lane[]={{1,80,100},{3,385,405},{4,385,405},{0,410,440},{1,450,475},{2,455,475}};
         int k=0;
         while(tick>=order[k].until)k++;
         for(int i=0;i<5;i++){
