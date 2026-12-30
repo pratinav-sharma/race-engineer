@@ -112,6 +112,7 @@ extension RadioIntent {
             return .strategy(rival ? .rivalStop : .stop,core)
         }
         if has("gap","gaps","interval","behind","ahead") { return .ask(.gaps) }
+        if has("fuel") { return .strategy(.fuel,core) }
         if has("battery","energy","ers","charge") { return .ask(.battery) }
         if has("wing","damage","damaged") { return .ask(.damage) }
         if has("attack","push","defend","strategy","fight") { return .strategy(.battle,core) }

@@ -75,6 +75,7 @@ import Foundation
             ("did the car behind pit",.strategy(.rivalStop,"did the car behind pit")),
             ("I think he's closing",.strategy(.trendBehind,"i think he s closing")),
             ("what lap are we on",.ask(.status)),("best lap so far",.ask(.pace)),
+            ("um fuel okay",.strategy(.fuel,"fuel")),
             ("quiet",.quiet),("why",.strategy(.explain,"why")),("stop listening",.micOff)
         ]
         for (phrase,intent) in examples { precondition(RadioIntent.direct(phrase) == intent,phrase) }

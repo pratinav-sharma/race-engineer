@@ -22,6 +22,7 @@ typedef struct {
     int player, called, penalty, tyres[4], temp[4], leftWing, rightWing;
     int compound, age, drs, allowed, mode, returning, red, formula;
     float energy, fuel, wearExact[4];
+    float fuelTank; // Kilograms, zero if unknown.
     int resultStatus, invalidLap;
     int rivalCar, rivalLap, rivalLastMS, rivalStops, rivalInvalid;
     int pitLossMS, trafficAheadMS, trafficBehindMS, trafficPosition;

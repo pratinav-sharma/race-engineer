@@ -184,15 +184,15 @@ struct RaceView: View {
             readout("ERS",b.battery.replacingOccurrences(of:"≈",with:""))
             readout(b.wingLabel,b.drs)
             if !b.overtake.isEmpty { readout("Overtake",b.overtake) }
-            readout("Fuel, laps",b.fuel)
+            readout("Fuel, laps",b.fuel,color:b.fuelLow ? Palette.amber : Palette.white)
             if !short && b.overtake.isEmpty { readout("Last lap",b.last) }
         }
     }
 
-    private func readout(_ name: String, _ value: String) -> some View {
+    private func readout(_ name: String, _ value: String, color: Color = Palette.white) -> some View {
         VStack(alignment:.leading,spacing:0) {
             Text(name).font(.text(12)).foregroundColor(Palette.muted).lineLimit(1).minimumScaleFactor(0.8)
-            Text(value).font(.display(23,.bold)).lineLimit(1).minimumScaleFactor(0.6).frame(height:28)
+            Text(value).font(.display(23,.bold)).foregroundColor(color).lineLimit(1).minimumScaleFactor(0.6).frame(height:28)
         }.frame(maxWidth:.infinity,alignment:.leading).accessibilityElement(children:.combine)
     }
 }
