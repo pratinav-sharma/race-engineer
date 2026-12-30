@@ -50,6 +50,10 @@ typedef struct {
     uint16_t overtakeIn; uint8_t rules, wrongWay;
 } Extra;
 typedef struct { Header h; Extra cars[24]; } Extras;
+typedef struct {
+    float at[3], speed[3]; int16_t ahead[3], right[3], force[3]; float yaw, pitch, roll;
+} Motion;
+typedef struct { Header h; Motion cars[24]; } Motions;
 #pragma pack(pop)
 _Static_assert(sizeof(Header)==29,"header");
 _Static_assert(sizeof(Session)==926,"session");
@@ -58,6 +62,7 @@ _Static_assert(sizeof(Telemetries)==1448,"telemetry");
 _Static_assert(sizeof(Statuses)==1445,"status");
 _Static_assert(sizeof(Damages)==1133,"damage");
 _Static_assert(sizeof(Extras)==269,"telemetry 2");
+_Static_assert(sizeof(Motions)==1325,"motion");
 
 static Race r;
 static uint32_t tick;
@@ -130,6 +135,20 @@ int main(void){
     says(REQUEST_OVERTAKE,"Overtake mode active.");
     now+=3.1;
     says(REQUEST_OVERTAKE,"Data unavailable.");
+
+    // Heading +x, right is +z, as in a real recording. Slot 20 is ahead on the left.
+    static Motions m;
+    for(int i=0;i<24;i++)m.cars[i]=(Motion){.at={0,0,500},.speed={60},.ahead={32767},.right={0,0,32767}};
+    m.cars[ME]=(Motion){.at={100,5,200},.speed={60},.ahead={32767},.right={0,0,32767}};
+    m.cars[20]=(Motion){.at={104,5,197.5f},.speed={55},.ahead={32767},.right={0,0,32767}};
+    m.cars[21]=m.cars[20]; m.cars[21].at[1]=12;      // On a bridge.
+    m.cars[22]=m.cars[20]; m.cars[22].ahead[0]=-32767; // Coming the other way.
+    assert(send(&m,0,sizeof m)==ACCEPT&&r.rolling==60);
+    Near left=nearAt(&r,20);
+    assert(left.usable&&left.along==4&&left.across==-2.5f&&left.closing==-5);
+    assert(!nearAt(&r,21).usable&&!nearAt(&r,22).usable&&!nearAt(&r,ME).usable&&!nearAt(&r,24).usable);
+    m.cars[ME].speed[0]=20; m.cars[ME].speed[2]=40; // Spinning.
+    assert(send(&m,0,sizeof m)==ACCEPT&&!r.rolling&&!nearAt(&r,20).usable);
 
     // Sizes and player slots never cross over between formats.
     Race before=r;

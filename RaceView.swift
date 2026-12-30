@@ -40,6 +40,7 @@ struct RaceView: View {
                 }
             }
         }
+        .overlay { AlongsideBars(side:radio.alongside) }
         .foregroundColor(Palette.white)
         .dynamicTypeSize(...DynamicTypeSize.xLarge)
     }
@@ -195,6 +196,34 @@ struct RaceView: View {
             Text(name).font(.text(12)).foregroundColor(Palette.muted).lineLimit(1).minimumScaleFactor(0.8)
             Text(value).font(.display(23,.bold)).foregroundColor(color).lineLimit(1).minimumScaleFactor(0.6).frame(height:28)
         }.frame(maxWidth:.infinity,alignment:.leading).accessibilityElement(children:.combine)
+    }
+}
+
+// A full-height bar on the side that has a car, clear from the corner of the eye.
+struct AlongsideBars: View {
+    let side: Spotter.Side
+    @Environment(\.accessibilityReduceMotion) private var still
+
+    var body: some View {
+        HStack(spacing:0) {
+            if side == .left || side == .both { bar("chevron.left",.leading) }
+            Spacer(minLength:0)
+            if side == .right || side == .both { bar("chevron.right",.trailing) }
+        }
+        .animation(Motion.quick,value:side)
+        .allowsHitTesting(false)
+    }
+
+    private func bar(_ symbol: String, _ edge: Edge) -> some View {
+        VStack(spacing:14) {
+            ForEach(0..<3,id:\.self) { _ in Image(systemName:symbol).font(.system(size:12,weight:.black)) }
+        }
+        .foregroundColor(Palette.carbon)
+        .frame(width:14).frame(maxHeight:.infinity)
+        .background(Palette.amber.ignoresSafeArea())
+        .transition(still ? .opacity : .move(edge:edge).combined(with:.opacity))
+        .accessibilityElement(children:.ignore)
+        .accessibilityLabel(edge == .leading ? "Car on your left" : "Car on your right")
     }
 }
 
