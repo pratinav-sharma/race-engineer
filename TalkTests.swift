@@ -43,6 +43,8 @@ import Foundation
         precondition(wheel.read(session:1,frame:7,held:1) == (0,0)) // Duplicated.
         precondition(wheel.read(session:1,frame:8,held:1) == (1,0)) // The release was lost.
         precondition(wheel.read(session:2,frame:1,held:0) == (0,1))
+        precondition(wheel.read(session:2,frame:2,held:1) == (1,0))
+        precondition(wheel.read(session:3,frame:1,held:1) == (1,0)) // The release was lost between sessions.
 
         let name = "talk-tests-\(ProcessInfo.processInfo.processIdentifier)"
         let shelf = TalkShelf(defaults:UserDefaults(suiteName:name)!)
@@ -75,6 +77,8 @@ import Foundation
             ("did the car behind pit",.strategy(.rivalStop,"did the car behind pit")),
             ("I think he's closing",.strategy(.trendBehind,"i think he s closing")),
             ("what lap are we on",.ask(.status)),("best lap so far",.ask(.pace)),
+            ("Is anyone catching me",.strategy(.trendBehind,"anyone catching")),
+            ("am I behind on fuel",.strategy(.fuel,"am i behind on fuel")),("stop talking",.quiet),
             ("um fuel okay",.strategy(.fuel,"fuel")),
             ("quiet",.quiet),("why",.strategy(.explain,"why")),("stop listening",.micOff)
         ]

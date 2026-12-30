@@ -107,7 +107,7 @@ final class Radio: ObservableObject {
     private var wheel = WheelButtons()
     private var askedByButton = false // The waiting strategy question came from the button.
     private var alerting = false // The latest line is a safety car or red flag.
-    private var heldAlert: (code: Int32, expires: Double)?
+    private var heldAlerts = [Int32]() // Damage and penalties that arrived while the driver was talking.
     private let tones = RadioTones()
     private var resumeMic = false
     private var session: UInt64 = 0
@@ -741,7 +741,7 @@ final class Radio: ObservableObject {
         gapHistory = GapHistory()
         last = 0
         alerts = AlertQueue()
-        heldAlert = nil
+        heldAlerts = []
         tick = 0
         strategyDemo = simulated && strategy
         demo = simulated
@@ -817,20 +817,18 @@ final class Radio: ObservableObject {
         tireForecast = nil
         gapHistory = GapHistory()
         alerts = AlertQueue()
+        heldAlerts = []
         if state == "Listening" { state = "Signal lost" }
     }
     private func deliver(_ event: Int32, at time: Double) {
         let code = nextAlert(&alerts,&race,event,time)
         guard code > 0 else {
-            if turn == nil, !askedByButton, !voice.inCall, let waiting = heldAlert {
-                heldAlert = nil
-                if time < waiting.expires, race.pit == 0 { answer(waiting.code,urgent:true) }
-            }
+            if turn == nil, !askedByButton, !voice.inCall, !heldAlerts.isEmpty { answer(heldAlerts.removeFirst(),urgent:true) }
             return
         }
         // Damage and penalties can wait for the driver to finish. A safety car can't.
-        if turn != nil, code == WING || code == TIME_PENALTY {
-            heldAlert = (code,time + 15)
+        if turn != nil || askedByButton, code == WING || code == TIME_PENALTY {
+            if !heldAlerts.contains(code) { heldAlerts.append(code) }
             alerts.holdUntil = time
             return
         }
@@ -907,13 +905,17 @@ final class Radio: ObservableObject {
         } else if packet == 2 {
             gapHistory.record(race,at:time)
         }
+        let unanswered = askedByButton
         if event == CANCEL_CALL {
+            heldAlerts = []
             // Entering the pits must not cut the driver off mid-question.
             if turn == nil { silence() } else { pendingLap = nil }
             resetStrategy()
         }
-        if event >= 4 && event <= 10 { resetStrategy() }
+        // A question from the wheel still gets its answer when damage or a penalty arrives.
+        if event >= 4 && event <= 10, !unanswered || event <= RED_FLAG { resetStrategy() }
         deliver(event,at:time)
+        if unanswered && event == CANCEL_CALL { say("Things just changed. Ask me again.") }
         if event == 2 {
             pendingLap = (race.lap,time + 5)
         }

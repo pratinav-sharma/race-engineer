@@ -47,10 +47,13 @@ struct WheelButtons {
     mutating func read(session: UInt64, frame: UInt32, held now: UInt32) -> (down: UInt32, up: UInt32) {
         // UDP can deliver an old packet late or twice. It must not press the button again.
         guard session != self.session || frame > self.frame else { return (0,0) }
-        let same = session == self.session && now == held
+        let fresh = session != self.session
+        let same = !fresh && now == held
         self.session = session
         self.frame = frame
         defer { held = now }
+        // A new session starts with nothing pressed, even if the last release never arrived.
+        if !same && fresh { return (now,held & ~now) }
         // The game reports changes only. The same buttons again mean the release was lost.
         return same ? (now,0) : (now & ~held,held & ~now)
     }
@@ -90,17 +93,20 @@ extension RadioIntent {
         while let first = words.first, fillers.contains(first) { words.removeFirst() }
         while let last = words.last, fillers.contains(last) { words.removeLast() }
         guard !words.isEmpty, words.count <= 12 else { return nil }
+        let all = Set(input.lowercased().split { !$0.isLetter }.map(String.init))
         let core = words.joined(separator:" ")
         if let exact = parse(core,requireEngineer:false) { return exact }
         let said = Set(words)
         func has(_ options: String...) -> Bool { options.contains(where:said.contains) }
+        if has("talking","quiet","silence") { return .quiet }
+        if has("fuel") { return .strategy(.fuel,core) }
         if core.contains("safety car") { return .strategy(.safetyCar,core) }
         if has("rejoin","traffic") { return .strategy(.traffic,core) }
         if has("undercut") { return .strategy(.undercut,core) }
         if has("overcut") { return .strategy(.overcut,core) }
         let rival = has("he","his","him","they","their","rival","rivals","behind","ahead")
         if has("catching","closing","gaining") {
-            return .strategy(has("he","they","behind","me","us") ? .trendBehind : .trendAhead,core)
+            return .strategy(all.isDisjoint(with:["he","they","behind","me","us"]) ? .trendAhead : .trendBehind,core)
         }
         if has("tires","tyres","tire","tyre","rubber","grip") {
             if rival { return .strategy(.rivals,core) }
@@ -112,7 +118,6 @@ extension RadioIntent {
             return .strategy(rival ? .rivalStop : .stop,core)
         }
         if has("gap","gaps","interval","behind","ahead") { return .ask(.gaps) }
-        if has("fuel") { return .strategy(.fuel,core) }
         if has("battery","energy","ers","charge") { return .ask(.battery) }
         if has("wing","damage","damaged") { return .ask(.damage) }
         if has("attack","push","defend","strategy","fight") { return .strategy(.battle,core) }
