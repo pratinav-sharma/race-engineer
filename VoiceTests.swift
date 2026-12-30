@@ -103,6 +103,10 @@ private final class FakeRenderer: LineRenderer, @unchecked Sendable {
         var whole = false
         voice.stream("Red flag.", audio: { instant += $0 }) { whole = $0 }
         precondition(whole && instant == [9,0] && fake.lines.count == 1)
+        // The spotter takes prepared sound only, without the silence before the word.
+        precondition(voice.prepared("Red flag.") == [9,0] && voice.prepared("Car left.") == nil)
+        precondition(EngineerVoice.trimmed([Float](repeating: 0, count: 1000) + [0.5,0]).count == 242)
+        precondition(EngineerVoice.trimmed([0,0]) == [0,0])
         let live = await answer(voice, "Lap 14, P5.")
         precondition(live == [12,0] && fake.lines.last == "Lap 14, P 5.")
 

@@ -39,6 +39,13 @@ final class EngineerVoice: ObservableObject {
     private var line: LinePlayer?
     // The voice whose sample is playing.
     @Published private(set) var sampling = ""
+    // The spotter cuts in with its own player. The engineer pauses for it, then carries on.
+    private let spotPlayer = SpotPlayer()
+    private let spotSynth = AVSpeechSynthesizer()
+    private var spot = 0
+    private(set) var spotting = false
+    private var pausedClip: AVAudioPlayer?
+    private var deferred: String? // A line for the iPhone voice that came up meanwhile.
     private var generation = 0
     @Published private(set) var voices: [AVSpeechSynthesisVoice] = []
     @Published private(set) var packStatus = ""
@@ -46,8 +53,9 @@ final class EngineerVoice: ObservableObject {
     private var playing: AVAudioPlayer?
     private var players: [String:AVAudioPlayer] = [:]
 
-    init(renderer: LineRenderer? = nil) {
-        natural = NaturalVoice(renderer: renderer, fixedLines: Self.clips.keys.sorted())
+    // `quickLines` are prepared first, because they are said with no time to spare.
+    init(renderer: LineRenderer? = nil, quickLines: [String] = []) {
+        natural = NaturalVoice(renderer: renderer, fixedLines: quickLines + Self.clips.keys.sorted())
         refresh()
     }
 
@@ -55,7 +63,9 @@ final class EngineerVoice: ObservableObject {
 
     // A race call, which nothing routine may interrupt. Samples give way to calls.
     var inCall: Bool { isSpeaking && sampling.isEmpty }
-    var isSpeaking: Bool { line != nil || synth.isSpeaking || playing?.isPlaying == true }
+    var isSpeaking: Bool {
+        line != nil || synth.isSpeaking || playing?.isPlaying == true || pausedClip != nil || deferred != nil
+    }
     var current: AVSpeechSynthesisVoice? {
         voices.first { $0.identifier == selected } ?? voices.first ?? AVSpeechSynthesisVoice(language: "en-GB")
     }
@@ -115,6 +125,8 @@ final class EngineerVoice: ObservableObject {
         stopLine()
         playing?.stop()
         playing = nil
+        pausedClip = nil
+        deferred = nil
         synth.stopSpeaking(at: .immediate)
     }
 
@@ -147,6 +159,7 @@ final class EngineerVoice: ObservableObject {
             if !whole { self.speakWithPhone(message) }
         }
         let player = LinePlayer(finished)
+        if spotting { player.hold() }
         line = player
         natural.stream(message, audio: { player.add($0) }) { whole in
             if whole { player.finish() } else { finished(false) }
@@ -161,7 +174,54 @@ final class EngineerVoice: ObservableObject {
         line = nil
     }
 
+    // Get the sound output running while a car is near, so the call itself starts at once.
+    func arm() { if useNatural { spotPlayer.start() } }
+    func disarm() {
+        if spotting { endSpot() }
+        spotPlayer.stop()
+        spotSynth.stopSpeaking(at: .immediate)
+    }
+
+    func cutIn(_ call: String) {
+        if !sampling.isEmpty { stop() }
+        spot += 1
+        let current = spot
+        if !spotting {
+            spotting = true
+            line?.hold()
+            if let playing, playing.isPlaying { playing.pause(); pausedClip = playing }
+            if synth.isSpeaking { synth.pauseSpeaking(at: .immediate) }
+        }
+        let finished: () -> Void = { [weak self] in
+            guard let self, self.spot == current, self.spotting else { return }
+            self.endSpot()
+        }
+        spotSynth.stopSpeaking(at: .immediate)
+        if useNatural, let clip = natural.prepared(call), spotPlayer.play(Self.trimmed(clip), finished) { return }
+        let utterance = AVSpeechUtterance(string: call)
+        utterance.voice = self.current
+        utterance.rate = 0.55
+        spotSynth.speak(utterance)
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.1, execute: finished)
+    }
+
+    private func endSpot() {
+        spotting = false
+        line?.release()
+        pausedClip?.play()
+        pausedClip = nil
+        if synth.isPaused { synth.continueSpeaking() }
+        if let message = deferred { deferred = nil; speakWithPhone(message) }
+    }
+
+    // The voice leaves a moment of silence before the first word, which here is time lost.
+    static func trimmed(_ clip: [Float]) -> [Float] {
+        guard let loud = clip.firstIndex(where: { abs($0) > 0.01 }) else { return clip }
+        return Array(clip[max(0, loud - Int(0.01*NaturalVoice.sampleRate))...])
+    }
+
     private func speakWithPhone(_ message: String) {
+        if spotting { deferred = message; return }
         if usePack, let clip = players[message] {
             clip.currentTime = 0
             if clip.play() {

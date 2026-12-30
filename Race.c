@@ -5,10 +5,10 @@
 
 // EA F1 25 UDP v3 and 2026 Season Pack v1.2. Offsets are packed, little endian.
 // Never cast unaligned bytes. Every field read here has the same offset within a
-// car record in both formats. Only grid size, packet size and two strides differ.
-typedef struct { int cars, telemetry, status, sizes[PACKETS]; } Layout;
-static const Layout season25={22,60,55,{[1]=753,[2]=1285,[3]=45,[6]=1352,[7]=1239,[10]=1041,[11]=1460,[12]=231}};
-static const Layout season26={24,59,59,{[1]=926,[2]=1399,[3]=45,[6]=1448,[7]=1445,[10]=1133,[11]=1460,[12]=231,[16]=269}};
+// car record in both formats. Only grid size, packet size and three strides differ.
+typedef struct { int cars, motion, telemetry, status, sizes[PACKETS]; } Layout;
+static const Layout season25={22,60,60,55,{[0]=1349,[1]=753,[2]=1285,[3]=45,[6]=1352,[7]=1239,[10]=1041,[11]=1460,[12]=231}};
+static const Layout season26={24,54,59,59,{[0]=1325,[1]=926,[2]=1399,[3]=45,[6]=1448,[7]=1445,[10]=1133,[11]=1460,[12]=231,[16]=269}};
 static const Layout *layout(int format){
     return format==2025?&season25:format==2026?&season26:NULL;
 }
@@ -24,6 +24,7 @@ Car carAt(const Race *r,int slot){return slot>=0&&slot<MAX_CARS?r->field[slot]:(
 TyreSet tyreSetAt(const Race *r,int index){
     return index>=0&&index<TYRE_SETS?r->sets[index]:(TyreSet){0};
 }
+Near nearAt(const Race *r,int slot){return slot>=0&&slot<MAX_CARS?r->near[slot]:(Near){0};}
 int modernF1(const Race *r){return r->formula==0||r->formula==13;} // 13 is F1 26.
 int fresh(const Race *r,int id,double now){
     return id>=0 && id<PACKETS && r->seen[id]>0 && now>=r->seen[id] && now-r->seen[id]<3;
@@ -158,6 +159,38 @@ static int laps(Race *r,const uint8_t *p,int index,double now){
     }
     return ACCEPT;
 }
+typedef struct { float at[3], speed[3], ahead[3], right[3]; } Pose;
+static float dot(const float *a,const float *b){return a[0]*b[0]+a[1]*b[1]+a[2]*b[2];}
+static int pose(const uint8_t *p,Pose *out){
+    for(int j=0;j<3;j++){
+        out->at[j]=real32(p+4*j); out->speed[j]=real32(p+12+4*j);
+        out->ahead[j]=(int16_t)u16(p+24+2*j)/32767.f; out->right[j]=(int16_t)u16(p+30+2*j)/32767.f;
+        if(!isfinite(out->at[j])||!isfinite(out->speed[j]))return 0;
+    }
+    return fabsf(dot(out->ahead,out->ahead)-1)<0.1f&&fabsf(dot(out->right,out->right)-1)<0.1f;
+}
+// The game gives each car its own forward and right direction. Real 2026 recordings
+// agree with the steering on which way is right.
+static void motion(Race *r,const uint8_t *cars){
+    const Layout *l=layout(r->format);
+    Pose me, car;
+    memset(r->near,0,sizeof r->near);
+    r->rolling=0;
+    if(!pose(cars+l->motion*r->player,&me))return;
+    float forward=dot(me.speed,me.ahead);
+    // Sideways in a slide, left and right no longer mean what the driver sees.
+    if(forward<=0||forward*forward<0.7f*dot(me.speed,me.speed))return;
+    r->rolling=forward;
+    for(int j=0;j<l->cars;j++){
+        if(j==r->player||!pose(cars+l->motion*j,&car))continue;
+        float apart[3], drift[3];
+        for(int k=0;k<3;k++){apart[k]=car.at[k]-me.at[k]; drift[k]=car.speed[k]-me.speed[k];}
+        // A bridge, or the other half of a hairpin.
+        if(fabsf(apart[1])>3||dot(car.ahead,me.ahead)<0.5f)continue;
+        r->near[j]=(Near){.along=dot(apart,me.ahead),.across=dot(apart,me.right),
+                          .closing=dot(drift,me.ahead),.usable=1};
+    }
+}
 static int special(Race *r,const uint8_t *p,double now){
     if(!memcmp(p+29,"FLBK",4)){
         r->seen[11]=0; r->returning=0;
@@ -203,6 +236,9 @@ int feed(Race *r,const uint8_t *p,int n,double now){
     const uint8_t *a=p+29;
     int event=ACCEPT;
     switch(id){
+    case 0:
+        motion(&next,a);
+        break;
     case 1:
         event=session(&next,p,now);
         break;
@@ -359,6 +395,20 @@ int radioLine(const Race *r,int kind,double now,char *out,int capacity){
 // 36 seconds at 10 ticks per second. Use the exact same parser as a live race.
 static void put32(uint8_t *p,unsigned x){for(int j=0;j<4;j++)p[j]=(uint8_t)(x>>(j*8));}
 static void putFloat(uint8_t *p,float x){uint32_t u;memcpy(&u,&x,4);put32(p,u);}
+// One car on a straight. The driver is at zero, and right is towards negative x.
+static void putCar(uint8_t *cars,int slot,float along,float across){
+    uint8_t *a=cars+60*slot;
+    putFloat(a,-across); putFloat(a+8,1000+along); putFloat(a+20,70);
+    a[28]=0xff; a[29]=0x7f; a[30]=1; a[31]=0x80; // Forward +z, right -x.
+}
+// How far back the car behind is while it tries a move into turn one.
+static float lunge(int t){
+    return t<200||t>=245?-60:t<215?-14+0.8f*(t-200):t<228?-2:-2-0.8f*(t-228);
+}
+static unsigned lungeGap(int t){
+    float back=-lunge(t);
+    return back>=60?(unsigned)(1230+t):back<4?60:(unsigned)(back/70*1000);
+}
 int demoPacket(int t,int id,uint8_t *p,int cap){
     if(!p||t<0||t>=360||id<0||id>=PACKETS||!season25.sizes[id]||cap<season25.sizes[id])return 0;
     if(id==3&&t!=130)return 0;
@@ -367,6 +417,7 @@ int demoPacket(int t,int id,uint8_t *p,int cap){
     put32(p+23,(unsigned)t);
     uint8_t *a=p+29;
     switch(id){
+    case 0:putCar(a,0,0,0);putCar(a,1,lunge(t),2.6f);break;
     case 1:p[32]=15;p[33]=0x88;p[34]=0x13;p[35]=15;p[153]=t>=90&&t<160;p[682]=5;p[683]=6;p[684]=12;break;
     case 2:
         a[32]=6;a[33]=(uint8_t)(3+t/180);a[45]=2;
@@ -375,7 +426,7 @@ int demoPacket(int t,int id,uint8_t *p,int cap){
         put32(a+14,t<90?900-5*t:2500-4*t);
         a[57+33]=a[2*57+33]=a[33];
         a[2*57+32]=5;a[2*57+45]=2;
-        a[57+32]=7;a[57+45]=2;put32(a+57+14,1230+t);
+        a[57+32]=7;a[57+45]=2;put32(a+57+14,lungeGap(t));
         if(t>=300)a[38]=5;
         break;
     case 3:memcpy(a,"SCAR",4);a[4]=a[5]=1;break;
@@ -442,7 +493,12 @@ int strategyPacket(int tick,int id,uint8_t *p,int cap){
     int lap=tick<180?1+tick/60:tick<430?4:tick<490?5:6;
     int pos=lap>=5?5:6;
     uint8_t *a=p+29;
-    if(id==1){
+    // The pass for P5, down the right of the car ahead.
+    if(id==0){
+        memset(a,0,60*22);
+        putCar(a,0,0,0);
+        if(tick>=390&&tick<470)putCar(a,tick<430?2:1,0.5f*(430-tick),-2.6f);
+    }else if(id==1){
         p[32]=6;p[682]=4;p[683]=5;p[684]=8;
     }else if(id==2){
         a[32]=(uint8_t)pos;a[33]=(uint8_t)lap;

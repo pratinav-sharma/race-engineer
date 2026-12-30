@@ -61,6 +61,17 @@ A box call stays on screen and in the lap call until you stop or its lap passes.
 
 Calls wait for a clear moment and are dropped after ten seconds. A box order cuts off a routine lap call. Quiet mode keeps only the box calls. There are none on lap one or the last lap, during a caution or in the wet, and drive-through and stop-go penalties are ignored. The gap and lap limits are starting estimates. The 58-second strategy demo includes a rival stop at about 8 seconds.
 
+## Spotter
+
+In a race, Apex says “Car left.” or “Car right.” as a car draws alongside, “Both sides.” when you are three wide, and “Clear.” once there is room. If it stays there, “Still left.” repeats every five seconds. An amber bar fills that edge of the Race screen for as long as the car is there. Turn it off with **Spotter** on the Radio page. **Important calls only** keeps it on.
+
+- **When it speaks.** It reads every car's position from the game's motion packet. A car counts as alongside when its centre is within 5.5 metres of yours lengthways and 7 metres sideways. A car that is closing is called up to 0.3 seconds sooner, to cover the time the words take. A car passing at more than 20 metres a second is not called.
+- **Going first.** The calls are prepared when the voice loads and the sound output is started as a car comes near. A new car pauses whatever the engineer is saying, which then carries on. “Clear.” waits for the engineer, and is dropped after two seconds.
+- **Silent** during cautions, in the pits, in a spin, below 8 metres a second and outside races. It has no left or right for a car on a bridge or facing the other way.
+- **Checked** against a recorded 2026 race start, where left and right agree with the steering. Not yet tried in a live race, and the distances are starting estimates. The Mac receiver has no spotter.
+
+Both demos include it: a car on the right about 21 seconds into the 36-second demo, and a pass about 42 seconds into the strategy demo.
+
 ## How to use these features in a race
 
 - **Tires** reads current wear. **Tire life** estimates full laps until any wheel reaches 65% wear, a planning threshold only. The estimate needs at least three timing line observations on the same set. Each wheel uses its highest wear rate over the last two or three comparable dry laps. Stale, erratic or flat readings, a pit visit, invalid lap, caution or damage change interrupt estimation. For finish questions Apex counts the current lap in full. It cannot predict a puncture or confirm mandatory stops.
@@ -132,7 +143,7 @@ If the app says Listening, start driving and check the address again. Avoid gues
 
 ## Recording and diagnostics
 
-On iPhone tap Record before driving and Save at the end. Look in Files → On My iPhone → Apex. Capture uses 64 KiB batches up to about 256 MB. Leaving the foreground stops the receiver and saves. A crash can lose the last batch. Recordings contain game session data, including other cars. Keep them private. No microphone audio is saved. Restart before each replay and turn off PS5 telemetry while replaying.
+On iPhone tap Record before driving and Save at the end. Look in Files → On My iPhone → Apex. Capture uses 64 KiB batches up to about 400 MB, roughly an hour. Leaving the foreground stops the receiver and saves. A crash can lose the last batch. Recordings contain game session data, including other cars. Keep them private. No microphone audio is saved. Restart before each replay and turn off PS5 telemetry while replaying.
 
 ~~~sh
 python3 replay.py 192.168.1.42

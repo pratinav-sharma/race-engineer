@@ -11,6 +11,12 @@ typedef struct {
 } Car;
 typedef struct { int compound, available, fitted, life; } TyreSet; // life is rated laps left.
 enum { TYRE_SETS=20 };
+// Where another car is, seen from the driver's seat. Metres, and metres a second.
+typedef struct {
+    float along, across; // Centre to centre. Positive is ahead, and to the right.
+    float closing; // How fast `along` changes.
+    int usable; // A car pointing the same way on the same piece of track.
+} Near;
 
 typedef struct {
     uint64_t uid, retired;
@@ -31,6 +37,8 @@ typedef struct {
     float lapDistance;
     Car field[MAX_CARS];
     TyreSet sets[TYRE_SETS]; // The player's own allocation.
+    Near near[MAX_CARS]; // From the motion packet, which arrives many times a second.
+    float rolling; // The player's own speed forwards, zero in a spin.
     int format; // UDP format of this session, 2025 or 2026.
     // Car Telemetry 2, format 2026 only. Valid while packet 16 is fresh.
     int rules26, aeroStraight, aeroAllowed, overtakeActive, overtakeAllowed, overtakeIn;
@@ -44,6 +52,7 @@ void setPitLoss(Race *r,int lossMS);
 int feed(Race *r,const uint8_t *p,int n,double now);
 Car carAt(const Race *r,int slot); // Zero-based slot. Out of range returns an empty car.
 TyreSet tyreSetAt(const Race *r,int index);
+Near nearAt(const Race *r,int slot); // Same slots as carAt.
 int modernF1(const Race *r); // Cars whose battery reads against a 4 MJ store.
 int fresh(const Race *r,int id,double now);
 int radioClear(const Race *r,double now);
