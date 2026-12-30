@@ -402,6 +402,45 @@ import Foundation
         check(t.call?.key == .intermediates)
         t.weather(3,[(5,1,10),(10,1,10)])
         check(t.call?.key == .early && t.call?.overridesStop == false)
+
+        // Near-certain rain behind a weak early sample still counts, in the pit lane too.
+        t = Track(); t.dryLaps(); t.r.ideal = 12
+        t.weather(0,[(5,3,35),(10,3,90)])
+        check(t.call?.key == .hold,"\(t.call as Any)")
+        t.r.pit = 1
+        check(t.rain.answer(t.r,current:nil).call == "Rain likely within 10 minutes.")
+
+        // Slicks proven quicker count most when the rain is about to stop.
+        t = wetStint(); t.weather(3,[(5,1,10),(10,1,10)])
+        t.fit(1,16); t.fit(2,16)
+        t.lap(99_000,118_000,118_000,99_000,99_000,99_000)
+        t.lap(99_000,115_000,115_000,99_000,99_000,99_000)
+        t.lap(99_000,96_000,96_000,99_000,99_000,99_000)
+        check(t.call?.key == .slicks,"\(t.call as Any)")
+
+        // Never swap worn wets for inters in a storm.
+        t = wetStint(5,on:8); t.weather(5,[(5,5,90),(10,5,90)]); t.r.wear = 75
+        t.sets([(8,15,true),(7,15,false)])
+        check(t.call?.advice.move == .stayOut,"\(t.call as Any)")
+
+        // A second shower has its own pace on inters.
+        t = wetStint(3,pace:96_000); t.weather(1); t.lap(100_000)
+        t.weather(4,[(5,4,90),(10,4,90)]); t.lap(108_000); t.lap(108_000)
+        check(t.call?.key == .right,"\(t.call as Any)")
+
+        // The last lap on the right tires leaves room to attack.
+        t = wetStint(); t.weather(3,steady); t.r.total = t.r.lap
+        check(t.call?.key == .right && t.call?.slippery == false)
+
+        // A stop still owed is not hidden while the track dries.
+        t = Track(); t.dryLaps(); t.weather(3,steady); t.r.ideal = 12; t.lap(98_000); t.weather(1)
+        check(t.call?.advice.call == "Stay out. Track is drying." && t.call?.overridesStop == false,"\(t.call as Any)")
+
+        // Rain during a safety car changes the tires, so the box call is spoken again.
+        var radio = CautionRadio()
+        radio.announced(.box,stops:0)
+        check(!radio.changed(.box,stops:0,at:1,clear:true) && !radio.changed(.box,wet:true,stops:0,at:2,clear:true))
+        check(radio.changed(.box,wet:true,stops:0,at:5.1,clear:true) && !radio.changed(.box,wet:true,stops:0,at:9,clear:true))
     }
 
     static func speech() {

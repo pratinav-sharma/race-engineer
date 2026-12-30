@@ -39,7 +39,11 @@ struct WeatherPanel: View {
     private static let symbols = ["sun.max.fill","cloud.sun.fill","cloud.fill","cloud.drizzle.fill","cloud.heavyrain.fill","cloud.bolt.rain.fill"]
     private static func pick(_ list: [String], _ code: Int) -> String { list.indices.contains(code) ? list[code] : list[2] }
 
-    private var title: String { call?.advice.call ?? "\(Self.pick(Self.names,board.weather)). No rain expected." }
+    private var title: String {
+        if let call { return call.advice.call }
+        let dry = !board.rain && !board.forecast.contains(where:RainPlan.falls)
+        return Self.pick(Self.names,board.weather)+(dry ? ". No rain expected." : ".")
+    }
 
     var body: some View {
         Panel {

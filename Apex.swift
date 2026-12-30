@@ -443,7 +443,7 @@ final class Radio: ObservableObject {
             return
         }
         if tacticalCalls, current.caution, !current.inPit, let call = current.safetyCar {
-            if cautionRadio.changed(call.move,stops:race.stops,at:time,clear:clear) {
+            if cautionRadio.changed(call.move,wet:current.weather?.wetTires == true,stops:race.stops,at:time,clear:clear) {
                 report(call,for:current,topic:.safetyCar,usedAI:false)
             } else if advice != call, lastAdvice == nil || lastAdvice?.2 == .safetyCar {
                 show(call,for:current,topic:.safetyCar,at:time)
@@ -708,7 +708,7 @@ final class Radio: ObservableObject {
         // One transmission for the hazard and the decision. Seconds matter here.
         if code == FULL_SC || code == VIRTUAL_SC, tacticalCalls,
            let snapshot = situation(at:time), let call = snapshot.safetyCar, !snapshot.inPit {
-            cautionRadio.announced(call.move,stops:race.stops)
+            cautionRadio.announced(call.move,wet:snapshot.weather?.wetTires == true,stops:race.stops)
             if let weather = snapshot.weather, weather.advice.move == .box { rainRadio.announced(weather.key,race,at:time) }
             say((code == FULL_SC ? "Safety car. " : "Virtual safety car. ") + call.call,urgent:true)
             conversation.remember(.strategy(.safetyCar),state:snapshot,move:call.move,at:time)

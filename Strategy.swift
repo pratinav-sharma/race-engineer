@@ -43,6 +43,7 @@ struct RainCall: Equatable {
         spoken = say ?? call
         overridesStop = overrides
     }
+    var wetTires: Bool { key == .intermediates || key == .wets }
     // Grip is changing under us, so this is no moment to attack.
     var slippery: Bool { [.early,.watch,.drying,.late].contains(key) }
     var forecast: Bool { [.far,.possible,.likely,.hold].contains(key) }

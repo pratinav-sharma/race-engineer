@@ -68,6 +68,7 @@ struct RainPlan {
 
     private mutating func trackForecast(_ r: Race) {
         let now = Self.phase(r.weather)
+        if now > 0, phase == 0 { wetPace = nil } // A new shower, with its own pace.
         if now != phase || r.lap < phaseLap {
             phase = now
             phaseLap = r.lap
@@ -92,10 +93,10 @@ struct RainPlan {
     static func falls(_ p: Forecast) -> Bool {
         (p.weather >= Int32(LIGHT_RAIN) && p.chance >= Int32(possible)) || p.chance >= Int32(likely)
     }
-    // The first wet sample still to come, and the last dry time before it.
+    // The first likely rain, or failing that the first possible rain, and the time of the sample before it.
     private static func firstRain(_ r: Race) -> (Forecast,Int)? {
         let all = points(r).filter { $0.minutes > 0 }
-        guard let i = all.firstIndex(where:falls) else { return nil }
+        guard let i = all.firstIndex(where:{ $0.chance >= Int32(likely) }) ?? all.firstIndex(where:falls) else { return nil }
         return (all[i],i > 0 ? Int(all[i-1].minutes) : 0)
     }
     // Minutes until it dries, if it then stays dry for the next sample too.
@@ -227,7 +228,7 @@ struct RainPlan {
             if !soaked(r) || coming(r).map({ $0.chance >= Self.likely }) == true { return before(r,plan:plan,lapsLeft:lapsLeft) }
         }
         let after = Int(r.total-r.lap)
-        guard after >= 1 else { return RainCall(.late,.stayOut,"Stay out.","Final lap.") }
+        guard after >= 1 else { return RainCall(mine == .slick ? .late : .right,.stayOut,"Stay out.","Final lap.") }
         return change(r,from:mine,plan:plan,at:time)
     }
 
@@ -293,7 +294,8 @@ struct RainPlan {
                 if let gain = faster(.inter,than:.slick,r), gain.ms*min(Int(r.total-r.lap),5) >= cost(r) {
                     return box(.inter,Self.describe(gain,on:.inter),least:3)
                 }
-                return RainCall(.right,.stayOut,"Stay out. Track is drying.",off ?? "Slicks are coming back.")
+                return RainCall(.right,.stayOut,"Stay out. Track is drying.",off ?? "Slicks are coming back.",
+                                overrides:plan.owed(r) == nil && !worn)
             }
             let owed = plan.owed(r)
             if owed != nil, plan.needsChange(r), r.total-r.lap <= 2 { return box(.inter,"We still have to change tires.",least:1) }
@@ -337,7 +339,7 @@ struct RainPlan {
                                 ?? "Waiting for the first quick laps on slicks."),
                                 say:"Rain has stopped. Stay on \(mine.rawValue) while it dries.")
             }
-            if !heavy, dryIn == nil || dryIn! > 5, false == (Self.heaviest(r,within:10) >= Int32(HEAVY_RAIN)), let call = quicker(.slick) { return call }
+            if !heavy, Self.heaviest(r,within:10) < Int32(HEAVY_RAIN), let call = quicker(.slick) { return call }
             if mine == .inter {
                 if heavy, staysHeavy {
                     if let call = quicker(other) { return call }
@@ -381,24 +383,28 @@ struct RainPlan {
 
     private func order(_ r: Race, to wanted: Rubber, why: String, gain: Int?, least: Int, plan: SafetyCarPlan, at time: Double) -> RainCall {
         let lap = plan.boxLap(r), after = Int(r.total)-lap
+        let mine = Rubber(r.compound)
+        // On the right tires for the rain, a stop that won't pay changes nothing.
+        let stay: RainCall.Key = mine == .slick ? .late : .right
         var rubber = wanted
         if !Self.has(rubber,r,at:time) {
-            let fallback: Rubber? = rubber == .wet ? .inter : rubber == .inter ? .wet : nil
-            guard let fallback, fallback != Rubber(r.compound), Self.has(fallback,r,at:time) else {
-                return RainCall(.late,.stayOut,"Stay out.","No \(rubber.rawValue) left. "+why)
+            // Worn tires of the right type still beat fresh ones of the wrong type.
+            let fallback: Rubber? = rubber == mine ? nil : rubber == .wet ? .inter : rubber == .inter ? .wet : nil
+            guard let fallback, fallback != mine, Self.has(fallback,r,at:time) else {
+                return RainCall(stay,.stayOut,"Stay out.","No \(rubber.rawValue) left. "+why)
             }
             rubber = fallback
         }
         // A stop we owe anyway does not need to win its time back.
-        let due = plan.owed(r) != nil && Rubber(r.compound) == .slick
+        let due = plan.owed(r) != nil && mine == .slick
         let paysBack = due || gain.map { $0*after >= cost(r) } ?? (after >= least)
         guard after >= 1, paysBack else {
-            return RainCall(.late,.stayOut,"Stay out.","Too few laps left to win back the stop. "+why)
+            return RainCall(stay,.stayOut,"Stay out.","Too few laps left to win back the stop. "+why)
         }
         var name = rubber.rawValue
         if rubber == .slick {
             let choice = plan.nextSet(r,laps:after,at:time)
-            if choice.known && choice.compound == nil { return RainCall(.late,.stayOut,"Stay out.","No slicks left. "+why) }
+            if choice.known && choice.compound == nil { return RainCall(stay,.stayOut,"Stay out.","No slicks left. "+why) }
             name = choice.compound.map(SafetyCarPlan.name) ?? name
         }
         let exit = SafetyCarPlan.rejoin(r,loss:cost(r)).map { " Rejoin near P\($0.position) if nobody else stops." } ?? ""
@@ -435,6 +441,11 @@ struct RainPlan {
         }
         guard let far = Self.points(r).last?.minutes, far > 0 else {
             return Advice(.hold,"No weather forecast yet.","The game has not sent one for this session.")
+        }
+        // The pit lane and stale tire data also leave no current call.
+        if let rain = coming(r) {
+            return Advice(.monitor,"\(rain.chance >= Self.likely ? "Rain likely" : "Possible rain") within \(rain.minutes) minute\(rain.minutes == 1 ? "" : "s").",
+                          "\(rain.chance)% chance, around lap \(rain.lap).")
         }
         if Self.firstRain(r) != nil { return Advice(.monitor,"No rain before the finish.","The forecast has rain, but after the race should end.") }
         return Advice(.monitor,"No rain expected for \(far) minutes.","The game's forecast can change. I'll call it if it does.")

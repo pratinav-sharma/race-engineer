@@ -250,13 +250,15 @@ struct SafetyCarPlan {
 // decision holds a new answer for three seconds, and at most twice per caution.
 struct CautionRadio {
     private var spoken: Advice.Move?
+    private var wet = false // The box call was for inters or wets.
     private var stops: Int32 = 0
     private var changes = 0
-    private var pending: (move: Advice.Move, since: Double)?
+    private var pending: (move: Advice.Move, wet: Bool, since: Double)?
 
-    mutating func announced(_ move: Advice.Move, stops: Int32) {
+    mutating func announced(_ move: Advice.Move, wet: Bool = false, stops: Int32) {
         self = CautionRadio()
         spoken = move
+        self.wet = wet
         self.stops = stops
     }
 
@@ -268,15 +270,16 @@ struct CautionRadio {
         return true
     }
 
-    mutating func changed(_ move: Advice.Move, stops: Int32, at time: Double, clear: Bool) -> Bool {
+    mutating func changed(_ move: Advice.Move, wet: Bool = false, stops: Int32, at time: Double, clear: Bool) -> Bool {
         // Nothing to correct before the first call or once the stop is done.
-        guard let spoken, stops == self.stops, move != spoken, changes < 2 else { pending = nil; return false }
-        guard let waiting = pending, waiting.move == move, time >= waiting.since else {
-            pending = (move,time)
+        guard let spoken, stops == self.stops, move != spoken || (move == .box && wet != self.wet), changes < 2 else { pending = nil; return false }
+        guard let waiting = pending, waiting.move == move, waiting.wet == wet, time >= waiting.since else {
+            pending = (move,wet,time)
             return false
         }
         guard clear, time-waiting.since >= 3 else { return false }
         self.spoken = move
+        self.wet = wet
         pending = nil
         changes += 1
         return true
