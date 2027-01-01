@@ -76,8 +76,9 @@ struct RaceView: View {
     }
 
     private var micName: String {
-        guard radio.handsFree else { return "Off" }
-        return radio.listening ? "On" : "Wait"
+        if radio.listening { return "On" }
+        if radio.handsFree || radio.talking { return "Wait" }
+        return radio.talkButton == nil ? "Off" : "Ready"
     }
     private var linkName: String { radio.demo ? "Demo" : b.connected ? "Live" : "Offline" }
 

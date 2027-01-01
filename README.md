@@ -66,6 +66,17 @@ Every corner is compared with your own best pass through it, not with a model or
 
 Try it without the game from the connection page: **Run time trial demo, 2 min**. Lap two locks up at the third corner and lap three fixes it.
 
+## Talk from the wheel
+
+Press a button on your wheel or controller, wait for the tone and ask. It works with hands-free on or off, and without saying “Engineer”.
+
+1. In the game open Settings, then **Controls, Vibration and Force Feedback**, and give **UDP Action 1** a button you don't use. Any of the 12 UDP actions works.
+2. In Apex open **Radio**, then **Wheel button**. Go on track and press it. Apex saves it.
+
+Tap and ask, or hold the button while you talk and let go to get the answer sooner. A second press cancels, or sends what you have already said. The press cuts off the engineer, except over a safety car or red flag. Lap calls, tactics, damage and penalties wait until you are done. An answer comes right away rather than at the next straight. If Apex does not understand, it asks once more. Two falling notes mean it heard nothing within six seconds.
+
+After a press Apex reads questions more loosely than in hands-free, so “um, give me the gap” works. The throttle, brake and pause buttons cannot be used. Buttons come from the game's own `BUTN` event, so nothing plugs into the phone.
+
 ## Safety car pit calls
 
 Apex prepares a decision every lap and says it with the alert: “Safety car. Box this lap for hards.” or “Safety car. Stay out.” It re-checks while the caution lasts and speaks again only if the answer changes for three seconds. If racing is about to resume before you have stopped, it takes the box call back. Ask “What if there’s a safety car?” while green, “Should we box?” during one, and “Why?” for the reason.

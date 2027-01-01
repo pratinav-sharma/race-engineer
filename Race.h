@@ -78,6 +78,9 @@ Forecast forecastAt(const Race *r,int index);
 Near nearAt(const Race *r,int slot); // Same slots as carAt.
 SetPace setPaceAt(const Race *r,int index);
 int modernF1(const Race *r); // Cars whose battery reads against a 4 MJ store.
+// Buttons held right now. Read apart from the race, so a press can never disturb it.
+typedef struct { uint64_t uid; uint32_t frame, held; } ButtonState;
+int buttonState(const uint8_t *p,int n,ButtonState *out);
 int rainPacket(int tick,int kind,uint8_t *out,int cap);
 int fresh(const Race *r,int id,double now);
 int radioClear(const Race *r,double now);
