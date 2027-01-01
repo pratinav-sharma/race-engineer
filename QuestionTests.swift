@@ -52,6 +52,21 @@ import Foundation
                                    (.rivalTires,"has the car ahead of us changed tires yet",RaceQuery(.rivalStop,.ahead)),
                                    (.closing,"has the guy in front stopped yet",RaceQuery(.rivalStop,.ahead)),
                                    (.safetyCar,"do you want me in under the safety car",RaceQuery(.safetyCar)),
+                                   (.pitExit,"if you bring me in now will I hit traffic",RaceQuery(.pitExit)),
+                                   (.attackOrDefend,"do you want me in front of him or behind",RaceQuery(.attackOrDefend,.behind)),
+                                   (.unclear,"do you want me in the kitchen",RaceQuery(.unclear)),
+                                   (.gap,"what's the leader's lead over us",RaceQuery(.gap,.leader)),
+                                   (.lapTime,"how far off my best was that lap",RaceQuery(.lapTime)),
+                                   (.tireLife,"can these do one more lap",RaceQuery(.tireLife)),
+                                   (.rivalTires,"is the car ahead on inters",RaceQuery(.rivalTires,.ahead)),
+                                   (.rivalStop,"did he pit under the safety car",RaceQuery(.rivalStop)),
+                                   (.pitStop,"box now to cover him",RaceQuery(.pitStop)),
+                                   (.pitStop,"did he pit",RaceQuery(.rivalStop)),
+                                   (.closing,"is he catching me since he changed tires",RaceQuery(.closing,.behind)),
+                                   (.position,"what position did I come out in",RaceQuery(.position)),
+                                   (.position,"where would I come out",RaceQuery(.pitExit)),
+                                   (.gap,"how many seconds has he got on me",RaceQuery(.gap)),
+                                   (.position,"how far back am I",RaceQuery(.gap,.ahead)),
                                    (.unclear,"what a great race this is",RaceQuery(.unclear))] {
             let got = RaceQuery.settle(found,from:heard)
             precondition(got == want,"\(heard): \(got)")

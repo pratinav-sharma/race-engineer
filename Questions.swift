@@ -45,19 +45,23 @@ struct RaceQuery: Equatable {
         let line = " "+heard.lowercased().split { !$0.isLetter }.joined(separator:" ")+" "
         return [" why "," how come "," the reason "," explain "].contains(where:line.contains)
     }
+    private static func plain(_ heard: String) -> String {
+        " "+heard.lowercased().split { !$0.isLetter && !$0.isNumber }.joined(separator:" ")+" "
+    }
     static func car(in heard: String, for topic: RaceTopic) -> Car {
-        let said = Set(heard.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init))
-        // A lead over someone is a gap to the car behind, not to the leader.
-        if [" my lead "," our lead "," lead over "].contains(where:(" "+heard.lowercased().split { !$0.isLetter }.joined(separator:" ")+" ").contains) { return .behind }
-        if said.contains("p1") { return .leader }
-        if !said.isDisjoint(with:["leader","lead","first"]) { return .leader }
-        if !said.isDisjoint(with:["behind","back","chasing","following"]) { return .behind }
-        if !said.isDisjoint(with:["ahead","front"]) { return .ahead }
-        let line = " "+heard.lowercased().split { !$0.isLetter }.joined(separator:" ")+" "
-        if [" all over me "," my tail "," my gearbox "," on me "," my mirrors "].contains(where:line.contains) { return .behind }
+        let line = plain(heard)
+        func has(_ options: String...) -> Bool { options.contains { line.contains(" "+$0+" ") } }
+        // Our lead over someone is a gap to the car behind, not to the leader.
+        if has("my lead","our lead","lead do i have","lead do we have","lead have i got","lead have we got") { return .behind }
+        if has("leader","lead","first","p1","p 1") { return .leader }
+        // "How far back am I" is about the cars in front.
+        if has("back am i","back are we","back i am","back we are") { return .ahead }
+        if has("behind","back","chasing","following") { return .behind }
+        if has("ahead","front") { return .ahead }
+        if has("all over me","my tail","my gearbox","closing on me","gaining on me","my mirrors") { return .behind }
         guard topic == .closing else { return .none }
         // Someone closing on us comes from behind, unless we are the one doing it.
-        return [" am i "," are we "," i m "," we re "," i am "].contains(where:line.contains) ? .ahead : .behind
+        return has("am i","are we","i m","we re","i am") ? .ahead : .behind
     }
 
     // Names that leave no doubt. They settle what a model got wrong.
@@ -69,27 +73,36 @@ struct RaceQuery: Equatable {
         ]
         return names.first { $0.1.contains { line.contains(" "+$0+" ") } }?.0
     }
-    // Takes the topic a model chose, and reads the rest from the words.
+    // Takes the topic a model chose, and reads the rest from the words. The model is right far more
+    // often than not, so a rule here only changes the topics it is known to mix up.
     static func settle(_ found: RaceTopic, from heard: String) -> RaceQuery {
-        let line = " "+heard.lowercased().split { !$0.isLetter }.joined(separator:" ")+" "
+        let line = plain(heard)
         func has(_ options: String...) -> Bool { options.contains { line.contains(" "+$0+" ") } }
-        // Only a driver talks about being called in.
-        let calledIn = has("call me in","called me in","calling me in","want me in","bring me in","bringing me in")
+        func ends(_ options: String...) -> Bool { options.contains { line.hasSuffix(" "+$0+" ") } }
+        // Being called in. The end of the line matters: "want me in the kitchen" is not for us.
+        let calledIn = ["call me in","called me in","calling me in","want me in","bring me in","bringing me in"].contains { call in
+            ["","now","yet","this lap","next lap","earlier","sooner"].contains { line.hasSuffix(" "+call+($0.isEmpty ? " " : " "+$0+" ")) }
+        }
         guard found != .unclear || calledIn else { return RaceQuery(.unclear) }
-        let us = has("i","we","me","us","my","our")
-        var topic = named(line) ?? found
-        // A count gets a count. Anything else about tire life wants to know if they will make it.
-        if topic == .tireLife, !has("how many","how long","how much","laps") { topic = .tiresToFinish }
-        if calledIn, named(line) == nil { topic = .pitStop }
-        if topic == .position || topic == .lapTime, has("how far","distance to","gap to","lead over") { topic = .gap }
+        let other = has("he","they","him","them","car","guy","anyone","leader") && !has("my car","our car")
+        let asksOther = ["has","have","did","is","are"].contains { opener in
+            ["he","they","the car","the guy","that car","that guy","the leader","anyone"].contains { line.contains(" "+opener+" "+$0+" ") }
+        }
+        let name = named(line)
+        var topic = found
+        // What another car is running or doing stays about that car, whatever else is named.
+        if let name, ![.rivalTires,.rivalStop,.rivalPace].contains(found) { topic = name }
+        // A count gets a count. Lasting to the flag is another question.
+        if topic == .tireLife, !has("how many","how long","how much","lap","laps","life","left") { topic = .tiresToFinish }
+        if calledIn, name == nil, [.unclear,.position].contains(topic) { topic = .pitStop }
+        if topic == .position, has("how far","distance to","gap to","lead over"), car(in:heard,for:.gap) != .none { topic = .gap }
         // Tires only change in a stop, whoever's they are.
         if [.tireWear,.rivalTires,.closing].contains(topic) {
-            let other = has("he","they","him","them","car","guy","anyone")
-            if other, has("stopped yet","pitted yet","changed tires","changed tyres","been in yet") { topic = .rivalStop }
+            if asksOther, ends("stopped yet","pitted yet","changed tires","changed tyres","changed tires yet","changed tyres yet","been in yet"), !has("since","after","because") { topic = .rivalStop }
             else if !other, has("change tires","change tyres","change the tires","change the tyres") { topic = .pitStop }
         }
-        if topic == .pitStop, has("he","they","him","them"), !us { topic = .rivalStop }
-        if topic == .position, has("after a stop","after the stop","after i stop","if i stop","if i pit","if we pit","if we stop","come out") { topic = .pitExit }
+        if topic == .pitStop, asksOther, !has("i","we","me","us","my","our") { topic = .rivalStop }
+        if topic == .position, has("would","will","if"), has("after a stop","after the stop","after i stop","if i stop","if i pit","if we pit","if we stop","come out") { topic = .pitExit }
         return RaceQuery(topic,car(in:heard,for:topic),why:asksWhy(heard))
     }
 
