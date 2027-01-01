@@ -188,7 +188,12 @@ struct CallTracker {
         guard tactics else {
             return RaceCall(.hold,"Live","Ask for a call","Proactive tactics are off.")
         }
-        if let hold = situation?.choices(for:.battle).first, hold.move == .hold { return RaceCall(hold) }
+        let next = situation?.choices(for:.battle).first
+        if let next, next.move == .hold { return RaceCall(next) }
+        // A tactic that is still settling must not read as an empty road.
+        if let next, next.move == .attack || next.move == .defend {
+            return RaceCall(.hold,"Hold","Hold position for now","A car is close. Updating the call.")
+        }
         return RaceCall(.hold,"Hold","Hold position for now","No clear attack or threat in the available data.")
     }
 }

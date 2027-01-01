@@ -49,7 +49,9 @@ struct Dashboard: View {
                 case .race:
                     VStack(spacing:0) {
                         ZStack { page.id(tab).transition(Motion.page(forward:forward,still:still)) }
-                            .frame(maxWidth:.infinity,maxHeight:.infinity).clipped()
+                            .frame(maxWidth:.infinity,maxHeight:.infinity)
+                            // The call's color runs up behind the clock. Scrolling pages stay below it.
+                            .mask { Rectangle().ignoresSafeArea(edges:tab == .race && !radio.locked ? .all : []) }
                         if !sideways { bar }
                     }.transition(.opacity)
                 }
