@@ -6,7 +6,7 @@
         }
         precondition(RadioIntent.parse("Both sides.",requireEngineer:false) == nil)
         let examples: [(String, RadioIntent)] = [
-            ("What’s the gap behind?", .ask(.gaps)), ("tyre wear", .ask(.tyres)),
+            ("What’s the gap behind?", .race(RaceQuery(.gap,.behind))), ("How far ahead is he?", .race(RaceQuery(.gap,.ahead))), ("tyre wear", .ask(.tyres)),
             ("pit plan", .ask(.plan)), ("E.R.S.", .ask(.battery)),
             ("last lap", .ask(.pace)), ("front wing", .ask(.damage)),
             ("fuel", .strategy(.fuel,"fuel")), ("How’s my fuel?", .strategy(.fuel,"how s my fuel")),

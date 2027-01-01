@@ -40,6 +40,9 @@ struct RadioView: View {
             .background(RoundedRectangle(cornerRadius:6).fill(radio.listening ? Palette.white : Palette.raised))
             .accessibilityElement(children:.combine)
             }.buttonStyle(PressStyle()).disabled(!b.connected || radio.locked).accessibilityHint("Opens the microphone for one question")
+            if !radio.readerProblem.isEmpty {
+                Text(radio.readerProblem).font(.text(14)).foregroundColor(Palette.amber).fixedSize(horizontal:false,vertical:true)
+            }
             if !radio.prompt.isEmpty { Text(radio.prompt).font(.text(14)).foregroundColor(Palette.muted) }
 
             VStack(alignment:.leading,spacing:8) {
@@ -87,6 +90,7 @@ struct RadioView: View {
             TalkRow(button:radio.talkButton) { wheel = true }
             VoiceRow(voice:radio.voice) { choosing = true }
             Panel {
+                Text("Ask in your own words. These are examples.").font(.text(14)).foregroundColor(Palette.muted)
                 DisclosureGroup("Things you can say",isExpanded:$phrases) {
                     VStack(alignment:.leading,spacing:8) {
                         Text("“Gap behind”, “Tires”, “Pit plan”, “Last lap”")

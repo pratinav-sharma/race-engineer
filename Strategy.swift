@@ -57,6 +57,7 @@ struct RaceSituation {
     let driver, lap, position, total: Int
     let goal: RaceGoal
     var ahead, behind, charge, wing, wear, planned: Int?
+    var tireAge: Int? // Laps on this dry set, when wear is known.
     var pitAdvice: PitAssessment?
     var forecast: TireForecast?
     var rivals: Advice?, rivalStop: Advice? // Neighbors' tires, and the call on their latest stop.
@@ -93,6 +94,7 @@ struct RaceSituation {
         if fresh(&r,10,time) != 0 {
             s.wing = Int(max(r.leftWing,r.rightWing))
             s.wear = Int(r.wear)
+            if fresh(&r,7,time) != 0, (16...18).contains(r.compound), r.rain == 0 { s.tireAge = Int(r.age) }
         }
         if windowOK(&r,time) != 0 { s.planned = Int(r.ideal) }
         s.ownPlan = r.ownPlan != 0
@@ -129,6 +131,19 @@ struct RaceSituation {
         (!protecting || ((behind ?? 0) < 2500) == ((other.behind ?? 0) < 2500))
     }
 
+    // "Can these go all the way?" gets a yes or a no, from the wear so far on this set.
+    private var finishAnswer: Advice? {
+        guard let wear, let tireAge, tireAge >= 2, total >= lap else { return nil }
+        let left = total-lap+1 // The lap we are on may have barely begun.
+        let rate = Double(wear)/Double(tireAge)
+        let end = Int((Double(wear)+rate*Double(left)).rounded())
+        let reason = String(format:"%d%% worn after %d laps, about %.1f points a lap, with %d to go.",wear,tireAge,rate,left)
+        let stop = ownPlan && !noMoreStops ? planned.map { " The plan is still to stop \($0 == lap ? "this lap" : "on lap \($0)")." } ?? "" : ""
+        if end < 65 { return Advice(.monitor,"Yes, they'll make it. About \(end) percent worn at the flag.\(stop)",reason) }
+        if end < 75 { return Advice(.monitor,"Just about. Around \(end) percent worn at the flag, so look after them.\(stop)",reason) }
+        return Advice(.monitor,"No. They'd be \(end >= 100 ? "finished before" : "about \(end) percent worn at") the flag. We need to stop.\(stop)",reason)
+    }
+
     private func gap(_ ms: Int) -> String { String(format:"%.2f",Double(ms)/1000) }
 
     // First candidate is always the deterministic fallback. The model cannot
@@ -146,6 +161,7 @@ struct RaceSituation {
         if topic == .fuel {
             return [fuel ?? Advice(.hold,"No fuel reading yet.","Needs fresh race data and one full green lap after lap one.")]
         }
+        if !inPit, topic == .finish, let answer = finishAnswer { return [answer] }
         if caution || inPit {
             return [Advice(.hold, inPit ? "In the pits. Reassess on exit." : "Wait for green.",
                            "Race strategy is paused until normal racing resumes.")]
@@ -192,7 +208,7 @@ struct RaceSituation {
                 let when = planned == lap ? "this lap" : planned == lap+1 ? "next lap" : "lap \(planned)"
                 return [Advice(.plan,"Planned stop \(when).",(ownPlan ? "Our plan." : "Game plan only.")+" Traffic and pit loss have not been simulated.")]
             }
-            return [Advice(.clarify,"What lap does the game suggest?","No valid stop window. Check the in-game plan.")]
+            return [Advice(.hold,"No pit window right now.","Our own plan needs two clean laps of tire wear.")]
         }
         if topic == .tires || topic == .finish {
             if let forecast {

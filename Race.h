@@ -37,6 +37,7 @@ typedef struct {
     float fuelTank; // Kilograms, zero if unknown.
     int resultStatus, invalidLap;
     int rivalCar, rivalLap, rivalLastMS, rivalStops, rivalInvalid;
+    int toLeader; // Milliseconds behind the race leader, zero if leading or unknown.
     int pitLossMS, trafficAheadMS, trafficBehindMS, trafficPosition;
     int intervals[MAX_CARS+1]; // Indexed by position, zero where timing is unusable.
     uint32_t lastMS, bestMS;

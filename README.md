@@ -182,6 +182,12 @@ Proactive tactics use local rules and require three seconds of stable evidence, 
 5. Enable **Hands-free race radio** before starting the demo or race. Grant microphone and speech permissions when prompted. Listening requires fresh session and lap data in a race or demo. Leave Apex open. Say “gap behind”, “tires”, “pit plan”, “battery”, “last lap”, “wing” or “status”. Leave a short pause after each question. The mic pauses during replies. In a noisy room enable **Require “Engineer” first** and say “Engineer, gap behind”.
 6. Say “quiet” to skip routine lap updates and proactive tactics while retaining incident alerts, imminent planned stops and direct answers. “Normal radio” restores them. “Stop listening” disables the microphone even in noisy-room mode. Mute voice silences output only. Backgrounding disables hands-free. No audio is uploaded or recorded. Topic buttons remain available without speech permissions.
 
+### Questions in your own words
+
+Known phrases are answered at once. Anything else that sounds like a question goes to Apple's on-device language model, which only picks the topic, the car and whether you asked why (`QuestionReader.swift`). The answer itself always comes from live data (`RaceAnswers.swift`, `Strategy.swift`), so the model can't invent a number. It needs an iPhone with Apple Intelligence turned on. Without it, or after two seconds, word rules (`Questions.swift`) pick the topic instead. `questions.tsv` holds example questions. `QuestionTests.swift` checks the word rules against them and `tools/ReaderBench.swift` measures the model on a Mac.
+
+Debug builds save the last four races in Files, under Apex, Test logs: what the microphone heard, what was said or held back, and a thinned recording for `replay.py`. They hold anything said near the phone, so release builds never make them. Nothing is uploaded.
+
 ### Hands-free build checks
 
 Run the demo twice to check recognition across restarts. With TV sound on, verify that replies do not trigger new questions. Check “quiet”, a direct question and “normal radio”, then background the app to confirm the mic switches off. In a solo race, compare at least two minutes of listening with and without the prefix. Routine lap calls wait up to five seconds for light steering and braking, then expire. These thresholds need live calibration. Spoken replies and incident alerts bypass that delay. The app prefers an installed English male voice when available. Speech is local and limited to supported phrases.

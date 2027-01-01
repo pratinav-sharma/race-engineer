@@ -52,7 +52,7 @@ import Foundation
         r = base; r.trafficBehindMS = -1
         precondition(!assess(r).undercutCall.contains("Consider"))
         r = base; r.blocked = 8
-        precondition(assess(r).call.contains("What lap") && !assess(r).undercutCall.contains("Consider"))
+        precondition(assess(r).call.contains("No pit window") && !assess(r).undercutCall.contains("Consider"))
         r = base; r.ideal = 10
         precondition(assess(r,life:2).call.contains("Wear target"))
         precondition(assess(r).undercutCall.contains("Reassess"))

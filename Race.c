@@ -140,6 +140,7 @@ static int laps(Race *r,const uint8_t *p,int index,double now){
     int counts[MAX_CARS+1]={0};
     r->lastMS=u32(a)==UINT32_MAX?0:u32(a);r->penalty=a[38];
     r->gap=r->pos>1?gapMS(a):0;
+    r->toLeader=r->pos>1&&a[19]<60&&u16(a+17)<60000?(int)u16(a+17)+60000*a[19]:0;
     r->behind=0;
     r->aheadCar=r->behindCar=0;
     int fronts=0, rears=0;
