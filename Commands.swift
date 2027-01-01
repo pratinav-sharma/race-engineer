@@ -274,7 +274,7 @@ final class Commands {
                         if self.direct {
                             // 1110 means nobody spoke. Anything else this early means speech recognition is broken.
                             if !self.heard, !self.closing, self.now - self.started < 2, (error as NSError?)?.code != 1110 {
-                                self.finish("Speech recognition isn’t working right now. Use the topic buttons.")
+                                self.finish("Speech recognition isn’t working right now. Use the topic buttons on the Radio tab.")
                                 return
                             }
                             self.finish(intent: self.heard ? self.understood : nil)
