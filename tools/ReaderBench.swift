@@ -3,14 +3,14 @@ import Foundation
 // Measures the iPhone's own language model on this Mac against the question lists. Run from the repository:
 // xcrun swiftc -parse-as-library -import-objc-header Race.h Stint.swift PitStrategy.swift Conversation.swift Strategy.swift \
 //   Questions.swift Commands.swift TalkButton.swift QuestionReader.swift tools/ReaderBench.swift Race.o -o /tmp/ReaderBench
-@main @MainActor struct ReaderBench {
-    static func main() async throws {
+@main struct ReaderBench {
+    @MainActor static func main() async throws {
         guard let reader = QuestionReaders.best() else { print("No model on this system."); return }
         if let problem = reader.problem { print("Model off: \(problem)"); return }
         reader.prepare()
         try await Task.sleep(for:.seconds(2))
-        // The second list was written after the word rules and the instructions, and neither was tuned on it.
-        for file in ["questions.tsv","questions-unseen.tsv"] {
+        // Nothing was tuned on the last list, so it shows what to expect from a new question.
+        for file in ["questions.tsv","questions-unseen.tsv","questions-final.tsv"] {
             let rows = try String(contentsOfFile:file,encoding:.utf8).split(separator:"\n").map { $0.split(separator:"\t").map(String.init) }
             var right = 0, rules = 0, times = [Double]()
             for row in rows {
@@ -22,7 +22,7 @@ import Foundation
                 let carMatters = ["gap","closing","rivalPace"].contains(row[1])
                 let ok = got.map { $0.topic.rawValue == row[1] && (!carMatters || $0.car.rawValue == row[2]) && $0.why == (row[3] == "yes") } ?? false
                 if ok { right += 1 } else { print("WRONG  \(row[0]) -> \(got.map { "\($0.topic.rawValue) \($0.car.rawValue) \($0.why)" } ?? "nil"), wanted \(row[1]) \(row[2]) \(row[3])") }
-                try await Task.sleep(for:.milliseconds(300)) // Room to prepare the next one, as in a race.
+                try await Task.sleep(for:.milliseconds(150)) // Room to prepare the next one, as in a race.
             }
             let sorted = times.sorted()
             print(String(format:"%@: model %d of %d, word rules %d. Median %.2f s, 90%% within %.2f s, slowest %.2f s.",file,right,rows.count,rules,

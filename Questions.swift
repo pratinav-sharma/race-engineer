@@ -50,10 +50,34 @@ struct RaceQuery: Equatable {
         if !said.isDisjoint(with:["leader","lead","first"]) { return .leader }
         if !said.isDisjoint(with:["behind","back","chasing","following"]) { return .behind }
         if !said.isDisjoint(with:["ahead","front"]) { return .ahead }
+        let line = " "+heard.lowercased().split { !$0.isLetter }.joined(separator:" ")+" "
+        if [" all over me "," my tail "," my gearbox "," on me "," my mirrors "].contains(where:line.contains) { return .behind }
         guard topic == .closing else { return .none }
         // Someone closing on us comes from behind, unless we are the one doing it.
-        let line = " "+heard.lowercased().split { !$0.isLetter }.joined(separator:" ")+" "
         return [" am i "," are we "," i m "," we re "," i am "].contains(where:line.contains) ? .ahead : .behind
+    }
+
+    // Names that leave no doubt. They settle what a model got wrong.
+    private static func named(_ line: String) -> RaceTopic? {
+        let names: [(RaceTopic,[String])] = [
+            (.safetyCar,["safety car","vsc"]),(.undercut,["undercut","under cut"]),(.overcut,["overcut","over cut"]),
+            (.penalties,["penalty","penalties"]),(.rain,["inters","intermediates","rain","raining","full wets"]),
+            (.fuel,["fuel","lifting","lift and coast"]),(.overtakeMode,["overtake mode"]),(.gap,["drs range"])
+        ]
+        return names.first { $0.1.contains { line.contains(" "+$0+" ") } }?.0
+    }
+    // Takes the topic a model chose, and reads the rest from the words.
+    static func settle(_ found: RaceTopic, from heard: String) -> RaceQuery {
+        guard found != .unclear else { return RaceQuery(.unclear) }
+        let line = " "+heard.lowercased().split { !$0.isLetter }.joined(separator:" ")+" "
+        func has(_ options: String...) -> Bool { options.contains { line.contains(" "+$0+" ") } }
+        let us = has("i","we","me","us","my","our")
+        var topic = named(line) ?? found
+        // A count gets a count. Anything else about tire life wants to know if they will make it.
+        if topic == .tireLife, !has("how many","how long","how much","laps") { topic = .tiresToFinish }
+        if topic == .pitStop, has("he","they","him","them"), !us { topic = .rivalStop }
+        if topic == .position, has("after a stop","after the stop","after i stop","if i stop","if i pit","if we pit","if we stop","come out") { topic = .pitExit }
+        return RaceQuery(topic,car(in:heard,for:topic),why:asksWhy(heard))
     }
 
     // Reads a question by its words. Used when the iPhone has no language model, or it is too slow.

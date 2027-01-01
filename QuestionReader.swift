@@ -2,16 +2,17 @@ import Foundation
 
 // Turns what the driver said into a query on the race data. A server model could take this
 // place later: conform to the protocol and hand it to Radio.
-@MainActor protocol QuestionReader: AnyObject {
+// Use it from the main thread only, like the radio that owns it.
+protocol QuestionReader: AnyObject {
     var name: String { get }
     // Nil when it can be used now, otherwise what the player can do about it. Empty if nothing.
     var problem: String? { get }
     func prepare()
-    func read(_ heard: String, after last: RaceQuery?) async -> RaceQuery?
+    @MainActor func read(_ heard: String, after last: RaceQuery?) async -> RaceQuery?
 }
 
-@MainActor enum QuestionReaders {
-    nonisolated static let patience = 2.0 // Seconds before the word rules answer instead.
+enum QuestionReaders {
+    static let patience = 2.0 // Seconds before the word rules answer instead.
     static func best() -> QuestionReader? {
         #if canImport(FoundationModels)
         if #available(iOS 26.0, macOS 26.0, *) { return PhoneReader() }
@@ -29,7 +30,8 @@ private enum HeardTopic: String, CaseIterable {
     case gap, closing, tireWear, tiresToFinish, tireLife, rivalTires, rivalPace
     case pitStop, racePlan, safetyCar, undercut, overcut, pitExit, rivalStop
     case rain, fuel, battery, overtakeMode, attackOrDefend, wingDamage
-    case penalties, position, lapsLeft, lapTime, findTime, unclear
+    case penalties, position, lapsLeft, lapTime, findTime
+    case chat // Not for us. Called "unclear", it was confused with "undercut", which starts the same.
 }
 
 @available(iOS 26.0, macOS 26.0, *)
@@ -41,7 +43,7 @@ private struct HeardQuestion {
 
 // Apple's own model. It runs on the iPhone, costs nothing and needs no signal.
 @available(iOS 26.0, macOS 26.0, *)
-@MainActor final class PhoneReader: QuestionReader {
+final class PhoneReader: QuestionReader {
     let name = "Apple on-device"
     private var ready: LanguageModelSession?
 
@@ -51,8 +53,8 @@ private struct HeardQuestion {
     gap: distance in time to another car
     closing: is someone catching, or pulling away
     tireWear: condition of my tires now
-    tiresToFinish: can my tires last to the end of the race
-    tireLife: how many more laps my tires have
+    tiresToFinish: will my tires survive, hold up or last to the end, can I stay out
+    tireLife: the number of laps my tires have left
     rivalTires: another car's tires
     rivalPace: another car's lap times, who is faster
     pitStop: should I pit, or when
@@ -66,20 +68,21 @@ private struct HeardQuestion {
     battery: battery, energy, ERS
     overtakeMode: is overtake mode available
     attackOrDefend: should I push, attack, defend or hold
-    wingDamage: damage to my car
+    wingDamage: damage to my car after a hit or contact
     penalties: my penalties or warnings
     position: my place in the race
     lapsLeft: laps remaining or current lap
-    lapTime: my own lap times
+    lapTime: my own lap times, how my last lap was
     findTime: where I lose time, how to go faster
-    unclear: not a question for a race engineer
+    chat: small talk, TV commentary, or anything a race engineer would not answer
     Examples:
     "can these go all the way" -> tiresToFinish
     "why are we not boxing under the safety car" -> safetyCar
     "what's the gap between the car behind" -> gap
     "is this guy going to get me" -> closing
     "what's he running" -> rivalTires
-    "what do you want for dinner" -> unclear
+    "what do you want for dinner" -> chat
+    "what a great race this is" -> chat
     """
 
     var problem: String? {
@@ -100,7 +103,7 @@ private struct HeardQuestion {
         ready = session
     }
 
-    func read(_ heard: String, after last: RaceQuery?) async -> RaceQuery? {
+    @MainActor func read(_ heard: String, after last: RaceQuery?) async -> RaceQuery? {
         guard problem == nil else { return nil }
         // One question to a session, so earlier ones can't color the answer or fill it up.
         let session = ready ?? LanguageModelSession(instructions:Self.guide)
@@ -113,8 +116,8 @@ private struct HeardQuestion {
         #endif
         let before = last.map { "The previous question was about \($0.topic.rawValue), car \($0.car.rawValue).\n" } ?? ""
         guard let found = try? await session.respond(to:before+"Driver: \(heard.prefix(200))",generating:HeardQuestion.self,includeSchemaInPrompt:false,options:settings).content,
-              let topic = RaceTopic(rawValue:found.topic.rawValue) else { return nil }
-        return RaceQuery(topic,RaceQuery.car(in:heard,for:topic),why:RaceQuery.asksWhy(heard))
+              let topic = found.topic == .chat ? .unclear : RaceTopic(rawValue:found.topic.rawValue) else { return nil }
+        return RaceQuery.settle(topic,from:heard)
     }
 }
 #endif
