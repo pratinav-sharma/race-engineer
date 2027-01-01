@@ -2,7 +2,7 @@ import Foundation
 
 // Turns what the driver said into a query on the race data. A server model could take this
 // place later: conform to the protocol and hand it to Radio.
-protocol QuestionReader: AnyObject {
+@MainActor protocol QuestionReader: AnyObject {
     var name: String { get }
     // Nil when it can be used now, otherwise what the player can do about it. Empty if nothing.
     var problem: String? { get }
@@ -10,8 +10,8 @@ protocol QuestionReader: AnyObject {
     func read(_ heard: String, after last: RaceQuery?) async -> RaceQuery?
 }
 
-enum QuestionReaders {
-    static let patience = 2.0 // Seconds before the word rules answer instead.
+@MainActor enum QuestionReaders {
+    nonisolated static let patience = 2.0 // Seconds before the word rules answer instead.
     static func best() -> QuestionReader? {
         #if canImport(FoundationModels)
         if #available(iOS 26.0, macOS 26.0, *) { return PhoneReader() }
@@ -34,22 +34,14 @@ private enum HeardTopic: String, CaseIterable {
 
 @available(iOS 26.0, macOS 26.0, *)
 @Generable
-private enum HeardCar: String, CaseIterable { case none, ahead, behind, leader }
-
-@available(iOS 26.0, macOS 26.0, *)
-@Generable
 private struct HeardQuestion {
     @Guide(description:"What the driver wants to know")
     var topic: HeardTopic
-    @Guide(description:"Which other car the question is about, or none")
-    var car: HeardCar
-    @Guide(description:"True only if the driver asks why")
-    var why: Bool
 }
 
 // Apple's own model. It runs on the iPhone, costs nothing and needs no signal.
 @available(iOS 26.0, macOS 26.0, *)
-final class PhoneReader: QuestionReader {
+@MainActor final class PhoneReader: QuestionReader {
     let name = "Apple on-device"
     private var ready: LanguageModelSession?
 
@@ -82,13 +74,12 @@ final class PhoneReader: QuestionReader {
     findTime: where I lose time, how to go faster
     unclear: not a question for a race engineer
     Examples:
-    "can these go all the way" -> tiresToFinish, none, false
-    "why are we not boxing under the safety car" -> safetyCar, none, true
-    "what's the gap between the car behind" -> gap, behind, false
-    "is this guy going to get me" -> closing, behind, false
-    "what's he running" -> rivalTires, ahead, false
-    "how far off the lead am I" -> gap, leader, false
-    "what do you want for dinner" -> unclear, none, false
+    "can these go all the way" -> tiresToFinish
+    "why are we not boxing under the safety car" -> safetyCar
+    "what's the gap between the car behind" -> gap
+    "is this guy going to get me" -> closing
+    "what's he running" -> rivalTires
+    "what do you want for dinner" -> unclear
     """
 
     var problem: String? {
@@ -121,9 +112,9 @@ final class PhoneReader: QuestionReader {
         let settings = GenerationOptions(sampling:.greedy)
         #endif
         let before = last.map { "The previous question was about \($0.topic.rawValue), car \($0.car.rawValue).\n" } ?? ""
-        guard let found = try? await session.respond(to:before+"Driver: \(heard.prefix(200))",generating:HeardQuestion.self,options:settings).content,
-              let topic = RaceTopic(rawValue:found.topic.rawValue), let car = RaceQuery.Car(rawValue:found.car.rawValue) else { return nil }
-        return RaceQuery(topic,car,why:found.why)
+        guard let found = try? await session.respond(to:before+"Driver: \(heard.prefix(200))",generating:HeardQuestion.self,includeSchemaInPrompt:false,options:settings).content,
+              let topic = RaceTopic(rawValue:found.topic.rawValue) else { return nil }
+        return RaceQuery(topic,RaceQuery.car(in:heard,for:topic),why:RaceQuery.asksWhy(heard))
     }
 }
 #endif

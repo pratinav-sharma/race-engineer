@@ -81,7 +81,7 @@ enum RadioIntent: Equatable {
         case "strategy", "race strategy", "what s the strategy", "what should i do":
             return .strategy(.battle,phrase)
         case "quiet", "quiet radio", "important calls only", "less chatter", "shut up",
-             "let me drive", "let me concentrate", "you re talking too much": return .quiet
+             "let me drive", "let me concentrate", "you re talking too much", "stop talking", "be quiet", "silence", "radio silence": return .quiet
         case "normal radio", "resume updates", "keep me updated", "keep me updated again": return .resume
         case "am i catching him", "are we catching him", "are we closing", "am i closing",
              "are we gaining", "am i gaining", "am i losing time", "are we losing time",
@@ -348,8 +348,14 @@ final class Commands {
         if questionSince == nil { questionSince = now }
         DispatchQueue.main.asyncAfter(deadline: .now()+1.5) { [weak self] in
             guard let self, self.generation == token, let since = self.questionSince else { return }
-            if let intent = Ear.instant(in: said, requireEngineer: self.requireEngineer) { self.finish(intent: intent) }
-            else if self.now-since >= 4 { self.finish() }
+            // Read what is there now. The driver may have gone on since, and meant more than the first words.
+            let latest = self.phrase
+            if latest == said || self.now-since >= 4 {
+                self.finish(intent: self.understood)
+            } else if let intent = Ear.instant(in: said, requireEngineer: self.requireEngineer),
+                      Ear.question(in: latest, requireEngineer: self.requireEngineer)?.text.split(separator: " ").count ?? 0 > Ear.longest-4 {
+                self.finish(intent: intent) // The question was long ago, and only the TV has talked since.
+            }
         }
     }
     private func rotate(_ token: Int) {

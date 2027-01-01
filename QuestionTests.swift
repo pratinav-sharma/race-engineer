@@ -48,7 +48,7 @@ import Foundation
                                  ("right now why should we not pit under the safety car","why should we not pit under the safety car")] {
             precondition(Ear.question(in:heard)?.text == question,heard)
         }
-        for heard in ["he is low on fuel","the battery is low","look at that rain","the safety car is out","box box","","the driver behind is approaching"] {
+        for heard in ["he can't get past the car ahead","he is low on fuel","the battery is low","look at that rain","the safety car is out","box box","","the driver behind is approaching"] {
             precondition(Ear.question(in:heard) == nil,heard)
         }
         precondition(Ear.instant(in:"and he brakes late what's the gap behind",requireEngineer:false) == .race(RaceQuery(.gap,.behind)))
@@ -68,6 +68,10 @@ import Foundation
         precondition(answer(RaceQuery(.rivalPace,.behind),r) == "Car behind was 3 tenths quicker than you last lap.")
         precondition(answer(RaceQuery(.lapsLeft),r) == "Lap 10 of 29. 19 to go after this one.")
         precondition(answer(RaceQuery(.penalties),r) == "No penalties." && answer(RaceQuery(.penalties),race { $0.penalty = 5 }) == "5 seconds of penalties.")
+        precondition(answer(RaceQuery(.penalties),race { $0.penalty = 5; $0.warnings = 2; withUnsafeMutableBytes(of:&$0.field) { $0.bindMemory(to:Car.self)[1].penalties = 1 } })
+                     == "You have a penalty to serve in the pits. 5 seconds of penalties. 2 warnings.")
+        precondition(answer(RaceQuery(.closing,.leader),r) == "Leader is 15.3 ahead.")
+        precondition(RadioIntent.instant("stop talking") == .quiet && RadioIntent.instant("be quiet please") == .quiet)
         precondition(answer(RaceQuery(.position),r) == "P 6. 1.2 to the car ahead.")
         precondition(answer(RaceQuery(.lapTime),r) == "Last lap 1 30.4. 3 tenths off your best.",answer(RaceQuery(.lapTime),r)!)
         precondition(answer(RaceQuery(.gap,.ahead),race { $0.pos = 1 }) == "You're leading. Nobody ahead.")
@@ -82,6 +86,9 @@ import Foundation
         }
         precondition(finish(18,9) == "Yes, they'll make it. About 58 percent worn at the flag.",finish(18,9))
         precondition(finish(22,9).hasPrefix("Just about.") && finish(36,9).hasPrefix("No.") && finish(60,9).contains("finished before"))
+        var planned = RaceSituation.read(race { $0.wear = 40; $0.age = 10 },at:101,goal:.automatic)!
+        planned.ownPlan = true; planned.noMoreStops = true; planned.staysOut = true
+        precondition(!planned.choices(for:.finish)[0].call.hasPrefix("No.")) // Never against our own plan.
         // A safety car is when drivers ask this most.
         precondition(RaceSituation.read(race { $0.wear = 18; $0.age = 9; $0.caution = 1 },at:101,goal:.automatic)!.choices(for:.finish)[0].call.hasPrefix("Yes"))
         precondition(finish(3,1).contains("No reliable forecast"))
@@ -96,6 +103,9 @@ import Foundation
         _ = lap(9,3000,4000)
         precondition(lap(10,3000,4000) == nil && lap(11,2950,3600) == "P 6. Car behind at 3.6, they took 4 tenths.",story.call(race { $0.lap = 11 }) ?? "nil")
         precondition(lap(12,2500,3200) == "P 6. 2.5 to the car ahead, you took 5 tenths. Car behind at 3.2, they took 4 tenths. They'll be with you in about 6 laps.",story.call(race { $0.lap = 12 }) ?? "nil")
+        // A new car ahead must not inherit the last one's trend.
+        let passed = race { $0.lap = 12; $0.pos = 5; $0.gap = 2000; car(&$0,1,5,2000); car(&$0,3,6,500); car(&$0,4,4,900) }
+        precondition(answer(RaceQuery(.closing,.ahead),passed,story) == "Car ahead is 2.0 up the road.")
         precondition(lap(13,2500,3200,caution:1) == nil && lap(14,900,800) == nil)
         precondition(story.change(ahead:false) == nil)
 

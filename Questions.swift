@@ -40,6 +40,22 @@ struct RaceQuery: Equatable {
         self.why = why
     }
 
+    // These two are plain from the words, more surely than from a model.
+    static func asksWhy(_ heard: String) -> Bool {
+        let line = " "+heard.lowercased().split { !$0.isLetter }.joined(separator:" ")+" "
+        return [" why "," how come "," the reason "," explain "].contains(where:line.contains)
+    }
+    static func car(in heard: String, for topic: RaceTopic) -> Car {
+        let said = Set(heard.lowercased().split { !$0.isLetter }.map(String.init))
+        if !said.isDisjoint(with:["leader","lead","first"]) { return .leader }
+        if !said.isDisjoint(with:["behind","back","chasing","following"]) { return .behind }
+        if !said.isDisjoint(with:["ahead","front"]) { return .ahead }
+        guard topic == .closing else { return .none }
+        // Someone closing on us comes from behind, unless we are the one doing it.
+        let line = " "+heard.lowercased().split { !$0.isLetter }.joined(separator:" ")+" "
+        return [" am i "," are we "," i m "," we re "," i am "].contains(where:line.contains) ? .ahead : .behind
+    }
+
     // Reads a question by its words. Used when the iPhone has no language model, or it is too slow.
     static func rules(_ heard: String) -> RaceQuery? {
         let words = RadioIntent.withoutSpotter(heard).lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
@@ -114,6 +130,11 @@ enum Ear {
             let word = words[i].text.lowercased().replacingOccurrences(of:"’",with:"'")
             return String(word.prefix { $0.isLetter })
         }
+        // "What's" opens a question. "Can't" usually belongs to a statement.
+        func contracted(_ i: Int) -> Bool {
+            let word = words[i].text.lowercased().replacingOccurrences(of:"’",with:"'")
+            return word.contains("'") && !word.contains("n't")
+        }
         let called = words.indices.last { plain($0) == "engineer" }
         if requireEngineer && called == nil { return nil }
         // Anything said to the engineer by name counts, question or not.
@@ -127,7 +148,7 @@ enum Ear {
             let open = i == 0 || words[i].starts || joins.contains(plain(i-1))
             let next = i+1 < words.count ? plain(i+1) : ""
             // In mid-sentence, "is" and "are" are usually part of someone else's statement.
-            let asks = followers.contains(next) && !["is","are","has","have","do","does","did"].contains(plain(i)) || words[i].text.contains("'") || words[i].text.contains("’")
+            let asks = followers.contains(next) && !["is","are","has","have","do","does","did"].contains(plain(i)) || contracted(i)
             if (open || asks) && words.count-i >= 2 { return (words[i...].map(\.text).joined(separator:" "),false) }
         }
         return nil

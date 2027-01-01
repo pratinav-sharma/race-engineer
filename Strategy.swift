@@ -133,12 +133,14 @@ struct RaceSituation {
 
     // "Can these go all the way?" gets a yes or a no, from the wear so far on this set.
     private var finishAnswer: Advice? {
+        // Our plan and the measured forecast know more than an average does.
+        if noMoreStops || staysOut || forecast != nil && !caution { return nil }
         guard let wear, let tireAge, tireAge >= 2, total >= lap else { return nil }
         let left = total-lap+1 // The lap we are on may have barely begun.
         let rate = Double(wear)/Double(tireAge)
         let end = Int((Double(wear)+rate*Double(left)).rounded())
         let reason = String(format:"%d%% worn after %d laps, about %.1f points a lap, with %d to go.",wear,tireAge,rate,left)
-        let stop = ownPlan && !noMoreStops ? planned.map { " The plan is still to stop \($0 == lap ? "this lap" : "on lap \($0)")." } ?? "" : ""
+        let stop = ownPlan ? planned.map { " The plan is still to stop \($0 == lap ? "this lap" : "on lap \($0)")." } ?? "" : ""
         if end < 65 { return Advice(.monitor,"Yes, they'll make it. About \(end) percent worn at the flag.\(stop)",reason) }
         if end < 75 { return Advice(.monitor,"Just about. Around \(end) percent worn at the flag, so look after them.\(stop)",reason) }
         return Advice(.monitor,"No. They'd be \(end >= 100 ? "finished before" : "about \(end) percent worn at") the flag. We need to stop.\(stop)",reason)

@@ -1,0 +1,61 @@
+are these boots good till the checkered flag	tiresToFinish	none	no
+do you reckon this set survives	tiresToFinish	none	no
+could I just stay out until it's over	tiresToFinish	none	no
+will the rubber hold up for the rest of this	tiresToFinish	none	no
+my rears feel cooked what are they at	tireWear	none	no
+what percentage is the front left	tireWear	none	no
+how much life is in these mediums	tireLife	none	no
+how many more laps before these fall apart	tireLife	none	no
+how much room have I got to the guy chasing me	gap	behind	no
+how many seconds to the car in front	gap	ahead	no
+how far away is first place	gap	leader	no
+is the dude behind in DRS range	gap	behind	no
+is this guy getting closer	closing	behind	no
+am I making any ground on him	closing	ahead	no
+he's all over me is he faster	rivalPace	behind	no
+what times is the guy ahead doing	rivalPace	ahead	no
+what's he on the car in front	rivalTires	ahead	no
+are his tires fresher than mine the one behind	rivalTires	behind	no
+when's my stop	pitStop	none	no
+do you want me in this lap	pitStop	none	no
+how come we haven't come in yet	pitStop	none	yes
+is now a good time to change tires	pitStop	none	no
+are we still planning just the one	racePlan	none	no
+what's the plan from here	racePlan	none	no
+am I stopping once or twice	racePlan	none	no
+there's a safety car what do I do	safetyCar	none	no
+why wouldn't we take the free stop with the safety car out	safetyCar	none	yes
+virtual safety car should we come in	safetyCar	none	no
+could I jump him in the stops by going early	undercut	any	no
+what if we go longer than him	overcut	any	no
+where would a stop drop me	pitExit	none	no
+what position would I be in after a stop	pitExit	none	no
+has he been in yet the guy I'm chasing	rivalStop	ahead	no
+did he just dive into the pit lane	rivalStop	any	no
+those clouds look dark are we getting wet	rain	none	no
+is it time for intermediates	rain	none	no
+am I going to run out of gas	fuel	none	no
+do I need to save fuel	fuel	none	no
+what's my charge at	battery	none	no
+how much juice is left for deployment	battery	none	no
+is overtake mode ready	overtakeMode	none	no
+do I go for it or sit tight	attackOrDefend	none	no
+can I have a go at him into turn one	attackOrDefend	any	no
+should I let him go or fight	attackOrDefend	any	no
+I clipped the wall is the car alright	wingDamage	none	no
+how broken is my wing	wingDamage	none	no
+did they give me a time penalty for that	penalties	none	no
+am I under investigation or anything	penalties	none	no
+where are we running right now	position	none	no
+am I in the points	position	none	no
+how long to go in this race	lapsLeft	none	no
+is this the final lap	lapsLeft	none	no
+was that a good lap	lapTime	none	no
+what did I just do	lapTime	none	no
+where can I find a couple of tenths	findTime	none	no
+what time are you coming over tomorrow	unclear	none	no
+can you grab me a beer from the fridge	unclear	none	no
+what a move down the inside by Norris	unclear	none	no
+is the volume too loud	unclear	none	no
+who left the door open	unclear	none	no
+how good was that start from the Ferrari	unclear	none	no

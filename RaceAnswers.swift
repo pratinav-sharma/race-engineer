@@ -28,6 +28,7 @@ enum RaceAnswers {
             let found = (0..<Int32(MAX_CARS)).map { carAt(&r,$0) }.filter { $0.active != 0 && $0.position == position }
             return found.count == 1 ? found[0] : nil
         }
+        func slot(_ position: Int32) -> Int32? { (0..<Int32(MAX_CARS)).first { let c = carAt(&r,$0); return c.active != 0 && c.position == position } }
         let behind = r.behind > 0 ? Int(r.behind) : nil, ahead = r.pos > 1 && r.gap > 0 ? Int(r.gap) : nil
         switch query.topic {
         case .gap:
@@ -47,11 +48,17 @@ enum RaceAnswers {
                 return parts.isEmpty ? "No gaps right now." : parts.joined(separator:" ")
             }
         case .closing:
+            if query.car == .leader, r.pos > 2 {
+                guard r.toLeader > 0 else { return "No gap to the leader right now." }
+                let gap = "Leader is \(seconds(Int(r.toLeader))) ahead"
+                guard let lap = story.leaderChange else { return gap+"." }
+                return gap+(abs(lap) < 100 ? ". No change last lap." : lap < 0 ? ". You took \(tenths(lap)) last lap." : ". You lost \(tenths(lap)) last lap.")
+            }
             let front = query.car != .behind
             if front && r.pos == 1 { return "You're leading. Nobody ahead." }
             guard let gap = front ? ahead : behind else { return front ? "No gap ahead right now." : "No gap behind right now." }
             let place = front ? "Car ahead is \(seconds(gap)) up the road" : "Car behind is \(seconds(gap)) back"
-            if let lap = story.change(ahead:front) {
+            if let lap = story.change(ahead:front), story.slot(ahead:front) == slot(front ? r.pos-1 : r.pos+1) {
                 if abs(lap) < 100 { return place+". Nothing in it over the last lap." }
                 let closer = lap < 0
                 return place+(front ? (closer ? ". You took " : ". You lost ") : (closer ? ". They took " : ". You pulled "))+tenths(lap)+" last lap."
@@ -73,8 +80,12 @@ enum RaceAnswers {
             return left == 0 ? "This is the last lap." : "Lap \(r.lap) of \(r.total). \(left) to go after this one."
         case .penalties:
             let stops = carAt(&r,r.player).penalties
-            if stops > 0 { return "You have \(stops == 1 ? "a penalty" : "\(stops) penalties") to serve in the pits." }
-            return r.penalty > 0 ? "\(r.penalty) seconds of penalties." : "No penalties."
+            var parts = [String]()
+            if stops > 0 { parts.append("You have \(stops == 1 ? "a penalty" : "\(stops) penalties") to serve in the pits.") }
+            if r.penalty > 0 { parts.append("\(r.penalty) seconds of penalties.") }
+            if parts.isEmpty { parts.append("No penalties.") }
+            if r.warnings > 0 { parts.append("\(r.warnings) warning\(r.warnings == 1 ? "" : "s").") }
+            return parts.joined(separator:" ")
         case .lapTime:
             guard r.lastMS > 0 else { return "No lap time yet." }
             guard fresh(&r,11,time) != 0, r.bestMS > 0 else { return "Last lap \(clock(Int(r.lastMS)))." }
@@ -105,7 +116,7 @@ private extension String {
 // and who is coming, not just the numbers on the screen.
 struct LapStory {
     private struct Side: Equatable { let slot: Int32; let gap: Int }
-    private struct Line { let lap: Int; let ahead, behind: Side? }
+    private struct Line { let lap: Int; let ahead, behind: Side?; let leader: Int }
     private var session: UInt64 = 0
     private var lines = [Line]()
     private var lap: Int32 = 0
@@ -130,7 +141,7 @@ struct LapStory {
             let gap = Int(position < r.pos ? r.gap : carAt(&r,slot).gap)
             return gap > 0 ? Side(slot:slot,gap:gap) : nil
         }
-        lines.append(Line(lap:Int(r.lap),ahead:r.pos > 1 ? side(r.pos-1) : nil,behind:side(r.pos+1)))
+        lines.append(Line(lap:Int(r.lap),ahead:r.pos > 1 ? side(r.pos-1) : nil,behind:side(r.pos+1),leader:Int(r.toLeader)))
         if lines.count > 3 { lines.removeFirst() }
     }
 
@@ -140,6 +151,13 @@ struct LapStory {
         guard lines.count >= 2+before, let new = side(lines[lines.count-1-before],ahead), let old = side(lines[lines.count-2-before],ahead),
               new.slot == old.slot, abs(new.gap-old.gap) < 5_000 else { return nil }
         return new.gap-old.gap
+    }
+    func slot(ahead: Bool) -> Int32? { lines.last.flatMap { side($0,ahead)?.slot } }
+    // Whoever leads. A change of leader shows up as a jump, which is ignored.
+    var leaderChange: Int? {
+        guard lines.count >= 2 else { return nil }
+        let new = lines[lines.count-1].leader, old = lines[lines.count-2].leader
+        return new > 0 && old > 0 && abs(new-old) < 3_000 ? new-old : nil
     }
     // Laps until the gap is gone. Two laps must agree, because one proves nothing.
     private func laps(ahead: Bool) -> Int? {
