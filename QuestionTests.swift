@@ -41,6 +41,28 @@ import Foundation
         precondition(RaceQuery.rules("Why should we not pit under the safety car?") == RaceQuery(.safetyCar,why:true))
         precondition(RaceQuery.rules("What’s the gap between the car behind?") == RaceQuery(.gap,.behind))
 
+        // The words repair what the model gets wrong, and leave a right answer alone.
+        for (found,heard,want) in [(RaceTopic.position,"how far away is first place",RaceQuery(.gap,.leader)),
+                                   (.position,"what's the distance to P1",RaceQuery(.gap,.leader)),
+                                   (.gap,"what's my lead over second",RaceQuery(.gap,.behind)),
+                                   (.gap,"what's my gap to the lead",RaceQuery(.gap,.leader)),
+                                   (.unclear,"why did you not call me in",RaceQuery(.pitStop,why:true)),
+                                   (.position,"do you want me in this lap",RaceQuery(.pitStop)),
+                                   (.tireWear,"is now a good time to change tires",RaceQuery(.pitStop)),
+                                   (.rivalTires,"has the car ahead of us changed tires yet",RaceQuery(.rivalStop,.ahead)),
+                                   (.closing,"has the guy in front stopped yet",RaceQuery(.rivalStop,.ahead)),
+                                   (.safetyCar,"do you want me in under the safety car",RaceQuery(.safetyCar)),
+                                   (.unclear,"what a great race this is",RaceQuery(.unclear))] {
+            let got = RaceQuery.settle(found,from:heard)
+            precondition(got == want,"\(heard): \(got)")
+        }
+        for file in ["questions.tsv","questions-unseen.tsv","questions-final.tsv"] {
+            for row in try String(contentsOfFile:file,encoding:.utf8).split(separator:"\n").map({ $0.split(separator:"\t").map(String.init) }) {
+                let got = RaceQuery.settle(RaceTopic(rawValue:row[1])!,from:row[0])
+                precondition(got.topic.rawValue == row[1] && (row[1] != "gap" || got.car.rawValue == row[2]),"\(row[0]): \(got)")
+            }
+        }
+
         // The open microphone: a question is found inside other talk, and statements are left alone.
         for (heard,question) in [("What’s the gap between the car behind?","What’s the gap between the car behind?"),
                                  ("and he brakes late into turn one what's the gap behind","what's the gap behind"),

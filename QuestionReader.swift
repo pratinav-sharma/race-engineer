@@ -50,19 +50,19 @@ final class PhoneReader: QuestionReader {
     static let guide = """
     You sort radio messages from a racing driver to their race engineer during a Formula 1 race.
     Speech recognition wrote them down, so words can be wrong or missing. Pick the closest topic:
-    gap: distance in time to another car
+    gap: distance to another car, or my lead over one
     closing: is someone catching, or pulling away
     tireWear: condition of my tires now
     tiresToFinish: will my tires survive, hold up or last to the end, can I stay out
     tireLife: the number of laps my tires have left
     rivalTires: another car's tires
     rivalPace: another car's lap times, who is faster
-    pitStop: should I pit, or when
+    pitStop: should I pit or change tires, am I called in, or when
     racePlan: number of stops, overall plan
     safetyCar: anything about a safety car, such as whether to pit under it
     undercut, overcut: those two tactics
     pitExit: where I come out after a stop, traffic
-    rivalStop: did another car pit
+    rivalStop: did another car stop or change tires
     rain: weather, or wet tires
     fuel: fuel
     battery: battery, energy, ERS
@@ -73,7 +73,7 @@ final class PhoneReader: QuestionReader {
     position: my place in the race
     lapsLeft: laps remaining or current lap
     lapTime: my own lap times, how my last lap was
-    findTime: where I lose time, how to go faster
+    findTime: where I lose time or am slow, how to go faster
     chat: small talk, TV commentary, or anything a race engineer would not answer
     Examples:
     "can these go all the way" -> tiresToFinish

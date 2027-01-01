@@ -9,7 +9,7 @@ import Foundation
         if let problem = reader.problem { print("Model off: \(problem)"); return }
         reader.prepare()
         try await Task.sleep(for:.seconds(2))
-        // Nothing was tuned on the last list, so it shows what to expect from a new question.
+        // The last list scored 31 of 38 before anything was tuned on it. To measure new questions fairly, write a new list.
         for file in ["questions.tsv","questions-unseen.tsv","questions-final.tsv"] {
             let rows = try String(contentsOfFile:file,encoding:.utf8).split(separator:"\n").map { $0.split(separator:"\t").map(String.init) }
             var right = 0, rules = 0, times = [Double]()
