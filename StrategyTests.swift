@@ -122,7 +122,7 @@ import Foundation
         r.rain = 0; r.ideal = 4
         precondition(first() == .plan)
         r.ideal = 0
-        precondition(read().choices(for:.stop)[0].move == .clarify)
+        precondition(read().choices(for:.stop)[0].call == "No pit window right now.")
         precondition(RaceSituation.read(r,at:13,goal:.automatic) == nil)
         r.paused = 1
         precondition(RaceSituation.read(r,at:10,goal:.automatic) == nil)

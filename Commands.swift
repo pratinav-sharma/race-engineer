@@ -30,6 +30,7 @@ enum RadioIntent: Equatable {
     case pitLoss(Int, explicit: Bool)
     case ask(Question), quiet, resume, micOff, wake
     case strategy(StrategyTopic, String), goal(RaceGoal)
+    case race(RaceQuery)
 
     // The microphone also hears the spotter, perhaps in the middle of a question.
     static func withoutSpotter(_ heard: String) -> String {
@@ -39,6 +40,14 @@ enum RadioIntent: Equatable {
 
     // Whole phrases keep engine commentary and unrelated conversation out.
     static func parse(_ heard: String, requireEngineer: Bool) -> RadioIntent? {
+        read(heard,requireEngineer:requireEngineer,exactly:false)
+    }
+    // Only phrases with one meaning, so they can be answered at once.
+    static func exact(_ heard: String, requireEngineer: Bool = false) -> RadioIntent? {
+        read(heard,requireEngineer:requireEngineer,exactly:true)
+    }
+
+    private static func read(_ heard: String, requireEngineer: Bool, exactly: Bool) -> RadioIntent? {
         let input = withoutSpotter(heard)
         var words = input.lowercased().split { !$0.isLetter }.map(String.init)
         if words.first == "hey" { words.removeFirst() }
@@ -72,7 +81,7 @@ enum RadioIntent: Equatable {
         case "strategy", "race strategy", "what s the strategy", "what should i do":
             return .strategy(.battle,phrase)
         case "quiet", "quiet radio", "important calls only", "less chatter", "shut up",
-             "let me drive", "let me concentrate", "you re talking too much": return .quiet
+             "let me drive", "let me concentrate", "you re talking too much", "stop talking", "be quiet", "silence", "radio silence": return .quiet
         case "normal radio", "resume updates", "keep me updated", "keep me updated again": return .resume
         case "am i catching him", "are we catching him", "are we closing", "am i closing",
              "are we gaining", "am i gaining", "am i losing time", "are we losing time",
@@ -82,9 +91,9 @@ enum RadioIntent: Equatable {
              "is the car behind catching me", "is the car behind closing", "is the car behind gaining",
              "are they catching me", "are they gaining on me", "am i pulling away", "gap trend behind":
             return .strategy(.trendBehind,phrase)
-        case "gap", "gaps", "gap ahead", "gap behind", "what s the gap", "what is the gap",
-             "what s the gap ahead", "what s the gap behind", "how far behind is he",
-             "how far ahead is he": return .ask(.gaps)
+        case "gap", "gaps", "what s the gap", "what is the gap": return .ask(.gaps)
+        case "gap behind", "what s the gap behind", "how far behind is he": return .race(RaceQuery(.gap,.behind))
+        case "gap ahead", "what s the gap ahead", "how far ahead is he": return .race(RaceQuery(.gap,.ahead))
         case "tire life", "tyre life", "how long will these last", "how long will the tires last",
              "how many laps left on these tires", "how many laps left on these tyres":
             return .strategy(.tires,phrase)
@@ -136,6 +145,7 @@ enum RadioIntent: Equatable {
         case "race update", "position", "status", "race status", "what s my position": return .ask(.status)
         default: break
         }
+        if exactly { return nil }
         // Require a question and a race subject. Ignore commentary and long conversations.
         guard words.count <= 22, let first = words.first,
               ["where","should","can","do","what","when","how","could","would","will","is","are"].contains(first),
@@ -183,7 +193,9 @@ final class Commands {
     private var started = 0.0
     private var now: Double { ProcessInfo.processInfo.systemUptime }
     private(set) var retryAt = 0.0
-    private var callback: ((String?,RadioIntent?) -> Void)?
+    private var callback: ((String?,RadioIntent?,String) -> Void)?
+    private var questionSince: Double? // When a question first appeared in what was heard.
+    private(set) var struggling = false // Recognition keeps failing. It is still being retried.
 
     func cancel() {
         generation += 1
@@ -211,13 +223,14 @@ final class Commands {
             self.finish(intent: self.understood)
         }
     }
+    // Anything else that was said goes back as text, for the question reader to work out.
     private var understood: RadioIntent? {
-        direct ? RadioIntent.direct(phrase) : RadioIntent.parse(phrase, requireEngineer: requireEngineer)
+        direct ? RadioIntent.instant(phrase) : Ear.instant(in: phrase, requireEngineer: requireEngineer)
     }
     private func finish(_ error: String? = nil, intent: RadioIntent? = nil) {
-        let respond = callback
+        let respond = callback, text = heard ? phrase : ""
         cancel()
-        respond?(error,intent)
+        respond?(error,intent,text)
     }
     // Permission sheets can temporarily make the scene inactive. Resolve both
     // before starting audio, independently of packet arrival and radio playback.
@@ -240,9 +253,10 @@ final class Commands {
         SFSpeechRecognizer.authorizationStatus() == .authorized && AVAudioSession.sharedInstance().recordPermission == .granted
     }
 
-    func begin(requireEngineer: Bool, direct: Bool = false, _ done: @escaping (String?,RadioIntent?) -> Void) {
+    func begin(requireEngineer: Bool, direct: Bool = false, _ done: @escaping (String?,RadioIntent?,String) -> Void) {
         cancel()
         callback = done
+        questionSince = nil
         self.requireEngineer = requireEngineer
         self.direct = direct
         heard = false
@@ -291,12 +305,13 @@ final class Commands {
                             self.finish(intent: self.heard ? self.understood : nil)
                             return
                         }
-                        self.failures = self.now - self.started < 2 ? self.failures + 1 : 0
-                        self.retryAt = self.now + Double(1 << min(self.failures, 3)) * 0.25
-                        if self.failures >= 4 {
-                            self.failures = 0
-                            self.finish("Speech interrupted. Enable hands-free to retry.")
-                        } else { self.finish() }
+                        // 1110 means nobody spoke, which is normal. Keep trying after anything else, because
+                        // the driver can't look at the phone to switch the microphone back on.
+                        let broken = self.now - self.started < 2 && (error as NSError?)?.code != 1110
+                        self.failures = broken ? self.failures + 1 : 0
+                        self.struggling = self.failures >= 4
+                        self.retryAt = self.now + Double(1 << min(self.failures, 5)) * 0.25
+                        self.finish()
                         return
                     }
                     guard let result else { return }
@@ -304,6 +319,7 @@ final class Commands {
                     if self.direct, !result.isFinal, !RadioIntent.withoutSpotter(result.bestTranscription.formattedString)
                         .contains(where: { $0.isLetter || $0.isNumber }) { return }
                     self.failures = 0
+                    self.struggling = false
                     self.lastPartial = self.now
                     self.revision += 1
                     let revision = self.revision
@@ -314,6 +330,7 @@ final class Commands {
                         guard let self, self.generation == token, self.revision == revision, !self.holding || delay == 0 else { return }
                         self.finish(intent: self.understood)
                     }
+                    if !self.direct { self.listenThroughNoise(token) }
                 }
             }
             // Allow the debounce timer to finish a phrase at the rotation boundary.
@@ -322,6 +339,24 @@ final class Commands {
                 self.rotate(token)
             }
         } catch { finish(error.localizedDescription) }
+    }
+    // Commentary from the TV may never leave the pause that ends a question. Answer the
+    // question inside it anyway, once there has been time to finish saying it.
+    private func listenThroughNoise(_ token: Int) {
+        let said = phrase
+        guard Ear.question(in: said, requireEngineer: requireEngineer) != nil else { questionSince = nil; return }
+        if questionSince == nil { questionSince = now }
+        DispatchQueue.main.asyncAfter(deadline: .now()+1.5) { [weak self] in
+            guard let self, self.generation == token, let since = self.questionSince else { return }
+            // Read what is there now. The driver may have gone on since, and meant more than the first words.
+            let latest = self.phrase
+            if latest == said || self.now-since >= 4 {
+                self.finish(intent: self.understood)
+            } else if let intent = Ear.instant(in: said, requireEngineer: self.requireEngineer),
+                      Ear.question(in: latest, requireEngineer: self.requireEngineer)?.text.split(separator: " ").count ?? 0 > Ear.longest-4 {
+                self.finish(intent: intent) // The question was long ago, and only the TV has talked since.
+            }
+        }
     }
     private func rotate(_ token: Int) {
         guard generation == token else { return }

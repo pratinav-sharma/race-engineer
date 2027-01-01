@@ -84,6 +84,20 @@ struct TalkTurn: Equatable {
 }
 
 extension RadioIntent {
+    private static let fillers: Set<String> = ["um","uh","er","ok","okay","so","hey","engineer","mate","please","and","give","tell","me",
+                                               "check","about","can","you","just","the","my","our","a","now","how","s","what","is","are","update","on"]
+    private static func core(_ input: String) -> [String] {
+        var words = input.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
+        while let first = words.first, fillers.contains(first) { words.removeFirst() }
+        while let last = words.last, fillers.contains(last) { words.removeLast() }
+        return words
+    }
+    // A known phrase, perhaps with a few extra words around it. Needs no interpreting.
+    static func instant(_ heard: String) -> RadioIntent? {
+        let input = withoutSpotter(heard)
+        return exact(input) ?? exact(core(input).joined(separator:" "))
+    }
+
     // The driver pressed a button to say this, so a looser reading is safe.
     static func direct(_ heard: String) -> RadioIntent? {
         let input = withoutSpotter(heard)
@@ -91,11 +105,7 @@ extension RadioIntent {
         let said = input.lowercased()
         if said.contains("one stop") || said.contains("two stop") { return .strategy(.racePlan,said) }
         if let exact = parse(input,requireEngineer:false) { return exact }
-        var words = input.lowercased().split { !$0.isLetter && !$0.isNumber }.map(String.init)
-        let fillers: Set<String> = ["um","uh","er","ok","okay","so","hey","engineer","mate","please","and","give","tell","me",
-                                    "check","about","can","you","just","the","my","our","a","now","how","s","what","is","are","update","on"]
-        while let first = words.first, fillers.contains(first) { words.removeFirst() }
-        while let last = words.last, fillers.contains(last) { words.removeLast() }
+        let words = core(input)
         guard !words.isEmpty, words.count <= 12 else { return nil }
         let all = Set(input.lowercased().split { !$0.isLetter }.map(String.init))
         let core = words.joined(separator:" ")

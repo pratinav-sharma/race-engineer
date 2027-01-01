@@ -68,7 +68,9 @@ final class Radio: ObservableObject {
             permissionGeneration += 1
             let token = permissionGeneration
             authorizing = handsFree
+            log.note("MIC   hands-free \(handsFree ? "on" : "off")",at:now)
             if handsFree {
+                reader?.prepare()
                 commands.authorize { [weak self] error in
                     guard let self, token == self.permissionGeneration else { return }
                     self.authorizing = false
@@ -121,7 +123,20 @@ final class Radio: ObservableObject {
     @Published private(set) var talking = false
     private var turn: TalkTurn? { didSet { if talking != (turn != nil) { talking = turn != nil } } }
     private var wheel = WheelButtons()
-    private var askedByButton = false // The waiting strategy question came from the button.
+    private var askedByButton = false // A driver's question is waiting for its strategy answer.
+    private var askedWhy = false
+    // Working out what the driver meant. The language model only picks the topic.
+    private let reader = QuestionReaders.best()
+    private var thinking: Task<Void,Never>?
+    private var thought = 0
+    private var lastQuery: (query: RaceQuery, at: Double)?
+    private var queued: (query: RaceQuery, until: Double)? // Waits for a safety car or red flag message.
+    private var micWarned = false
+    private var story = LapStory()
+    private let log = RadioLog()
+    // Nothing routine may be said between a question and its answer.
+    private var answering: Bool { askedByButton || thinking != nil || queued != nil }
+    var readerProblem: String { reader?.problem ?? "" }
     private var alerting = false // The latest line is a safety car or red flag.
     private var heldAlerts = [Int32]() // Damage and penalties that arrived while the driver was talking.
     private let tones = RadioTones()
@@ -191,6 +206,7 @@ final class Radio: ObservableObject {
         reasoning = nil
         request = nil
         askedByButton = false
+        askedWhy = false
         if !strategyStatus.isEmpty { strategyStatus = "" }
     }
 
@@ -213,7 +229,8 @@ final class Radio: ObservableObject {
     func say(_ message: String, urgent: Bool = false) {
         guard !message.isEmpty else { return }
         if urgent { silence() }
-        if !urgent && voice.inCall { return }
+        if !urgent && voice.inCall { log.note("HELD  voice busy: "+message,at:now); return }
+        log.note((muted ? "MUTED " : "SAID  ")+message,at:now)
         turn = nil
         voice.stop()
         routine = false
@@ -300,7 +317,7 @@ final class Radio: ObservableObject {
     }
     private func canListen(_ time: Double) -> Bool {
         handsFree && !locked && !authorizing && timer != nil && UIApplication.shared.applicationState == .active &&
-        (race.race != 0 || race.timeTrial != 0) && race.paused == 0 && fresh(&race,1,time) != 0 && fresh(&race,2,time) != 0
+        race.paused == 0 && fresh(&race,1,time) != 0 && fresh(&race,2,time) != 0
     }
 
     // MARK: Talk button
@@ -355,6 +372,7 @@ final class Radio: ObservableObject {
             micAfter = time + (cut ? 0.15 : 0)
         }
         prompt = ""
+        forget()
         turn = TalkTurn(pressed:time,held:held)
         updateMic(time)
     }
@@ -387,7 +405,7 @@ final class Radio: ObservableObject {
         if change.down & mask != 0 { talk(held:true) } else if change.up & mask != 0 { releaseTalk() }
     }
     // Every press gets an audible reply, because the driver is not looking at the phone.
-    private func answerTurn(_ intent: RadioIntent?) {
+    private func answerTurn(_ intent: RadioIntent?, heard: String) {
         let time = now
         let current = turn
         let lap = pendingLap?.lap
@@ -399,6 +417,8 @@ final class Radio: ObservableObject {
             return
         }
         switch intent {
+        case nil: interpret(heard,turn:current)
+        case .race(let query): respond(query)
         case .ask(let topic):
             answer(topic.rawValue,urgent:true)
         case .coach(let question): askCoach(question)
@@ -414,14 +434,85 @@ final class Radio: ObservableObject {
         case .goal, .strategy, .follow, .pitLoss(_,explicit:true):
             guard situation(at:time) != nil else { say("I need a live race for that.",urgent:true); return }
             handle(intent)
-            askedByButton = request != nil
         case .pitLoss where situation(at:time).map({ awaitingLoss?.accepts($0,at:time) == true }) == true:
             handle(intent)
-            askedByButton = request != nil
+        default: again(current,intent == .wake ? "Go ahead." : "Say again?")
+        }
+    }
+    // One more try before giving up, with the microphone opening by itself.
+    private func again(_ current: TalkTurn?, _ line: String) {
+        guard let next = current?.again(at:now) else { say("Didn’t catch that.",urgent:true); return }
+        say(line,urgent:true)
+        turn = next
+    }
+
+    // MARK: Questions in the driver's own words
+
+    // "Why?" explains the latest question, however it was asked.
+    private var lastTopic: (topic: StrategyTopic, at: Double)?
+    private func forget() {
+        thought += 1
+        thinking?.cancel()
+        thinking = nil
+        queued = nil
+    }
+
+    // Ask the language model what was meant, and fall back on the words themselves.
+    // By button every question gets a reply. Hands-free, only talk about the race does.
+    private func interpret(_ heard: String, turn current: TalkTurn? = nil, addressed: Bool = false) {
+        forget()
+        let token = thought, asked = now, lap = pendingLap?.lap
+        let recent = lastQuery.flatMap { asked-$0.at < 60 ? $0.query : nil }
+        prompt = "“\(heard)”"
+        log.note("ASKED \(heard)",at:asked)
+        let finish: (RaceQuery?,String) -> Void = { [weak self] found, source in
+            guard let self, token == self.thought else { return }
+            self.forget()
+            defer { self.keepLapCall(lap == self.race.lap ? lap : nil) }
+            // The model is better at telling when nobody was talking to the engineer.
+            let chat = found?.topic == .unclear && current == nil && !addressed
+            let query = chat ? nil : found.flatMap { $0.topic == .unclear ? nil : $0 } ?? RaceQuery.rules(heard)
+            self.log.note(String(format:"MEANT %@ by %@ in %.2f s",query.map { "\($0.topic.rawValue) \($0.car.rawValue)\($0.why ? " why" : "")" } ?? "nothing",source,self.now-asked),at:self.now)
+            if let query { self.respond(query) }
+            else if current != nil { self.again(current,"Say again?") }
+            else if addressed || (!chat && Ear.aboutRacing(heard)) {
+                self.say("Say again?",urgent:true)
+                self.addressUntil = self.now+8
+            } else { self.prompt = "" }
+        }
+        guard let reader, reader.problem == nil else { finish(nil,"rules"); return }
+        thinking = Task { @MainActor in
+            let found = await reader.read(heard,after:recent)
+            guard !Task.isCancelled else { return }
+            finish(found,found == nil ? "rules" : reader.name)
+        }
+        DispatchQueue.main.asyncAfter(deadline:.now()+QuestionReaders.patience) { finish(nil,"rules, model too slow") }
+    }
+
+    // Look the answer up in the live data and say it now.
+    func respond(_ query: RaceQuery) {
+        let time = now
+        guard !locked else { return }
+        guard !alertRunning(time) else { queued = (query,time+8); return }
+        lastQuery = (query,time)
+        if voice.inCall { voice.stop() }
+        if query.topic == .findTime {
+            if trial != nil { askCoach(.focus) } else { say("I can only coach lap time in time trial.",urgent:true) }
+            return
+        }
+        if let topic = query.topic.strategy {
+            guard situation(at:time) != nil else { say(race.red != 0 ? "Red flag. Wait for the restart." : "I need a live race for that.",urgent:true); return }
+            askStrategy(topic,question:prompt,why:query.why)
+            return
+        }
+        switch query.topic {
+        case .battery: answer(Question.battery.rawValue,urgent:true)
+        case .tireWear: answer(Question.tyres.rawValue,urgent:true)
+        case .wingDamage: answer(Question.damage.rawValue,urgent:true)
+        case .overtakeMode: answer(Question.overtake.rawValue,urgent:true)
         default:
-            guard let next = current?.again(at:time) else { say("Didn’t catch that.",urgent:true); return }
-            say(intent == .wake ? "Go ahead." : "Say again?",urgent:true)
-            turn = next
+            guard let line = RaceAnswers.line(query,race:race,story:story,trends:gapHistory.changes(at:time),at:time) else { return }
+            say(line,urgent:true)
         }
     }
 
@@ -440,6 +531,7 @@ final class Radio: ObservableObject {
         default: break
         }
         if voice.isSpeaking { micAfter = time + 0.4; return }
+        if thinking != nil || queued != nil { return }
         if noisyRoom && addressUntil > 0 && time >= addressUntil {
             pauseMic()
             prompt = ""
@@ -447,7 +539,7 @@ final class Radio: ObservableObject {
         let byButton = turn != nil
         guard !listening, !voice.spotting, time >= max(micAfter,byButton ? 0 : commands.retryAt), time >= alerts.holdUntil else { return }
         commands.holding = turn?.held == true
-        commands.begin(requireEngineer: !byButton && noisyRoom && time >= addressUntil, direct: byButton) { [weak self] error, intent in
+        commands.begin(requireEngineer: !byButton && noisyRoom && time >= addressUntil, direct: byButton) { [weak self] error, intent, heard in
             guard let self else { return }
             self.listening = false
             if let error {
@@ -459,11 +551,27 @@ final class Radio: ObservableObject {
                 return
             }
             if byButton {
-                if self.turn != nil { self.answerTurn(intent) }
+                if self.turn != nil { self.answerTurn(intent,heard:heard) }
                 return
             }
+            if self.commands.struggling {
+                self.log.note("MIC   recognition keeps failing",at:self.now)
+                if !self.micWarned { self.micWarned = true; self.say("I can’t hear you right now. Still trying.") }
+            } else if !heard.isEmpty { self.micWarned = false }
             guard self.canListen(self.now) else { return }
-            self.handle(intent)
+            if let intent { self.log.note("HEARD \(heard)",at:self.now); self.handle(intent); return }
+            let invited = self.now < self.addressUntil // We said "Go ahead" or "Say again?".
+            if invited, heard.split(separator:" ").count >= 2, heard.split(separator:" ").count <= Ear.longest {
+                self.addressUntil = 0
+                self.interpret(heard,addressed:true)
+                return
+            }
+            let open = !self.noisyRoom || invited
+            guard let question = Ear.question(in:heard,requireEngineer:!open) else {
+                if !heard.isEmpty { self.log.note("NOISE \(heard.suffix(160))",at:self.now) }
+                return
+            }
+            self.interpret(question.text,addressed:question.addressed)
         }
         listening = commands.isRunning
         if listening, turn != nil {
@@ -475,8 +583,9 @@ final class Radio: ObservableObject {
     private func handle(_ intent: RadioIntent?) {
         guard let intent else { return }
         switch intent {
+        case .race(let query): respond(query)
         case .follow(let follow):
-            guard let current = situation(at:now), now >= alerts.holdUntil else { return }
+            guard let current = situation(at:now), now >= alerts.holdUntil else { say("Ask me again in a moment."); return }
             switch conversation.reply(follow,current:current,at:now) {
             case .refresh(.strategy(let topic)): askStrategy(topic)
             case .refresh(.reading(let kind)): answer(kind,urgent:true)
@@ -491,21 +600,22 @@ final class Radio: ObservableObject {
         case .micOff:
             cancelRequest()
             handsFree = false
+            say("Copy. Mic off.",urgent:true)
         case .goal(let goal):
             raceGoal = goal
             say("Race goal. " + goal.rawValue + ".",urgent:true)
         case .strategy(let topic,let question):
             askStrategy(topic,question:question)
         case .wake:
-            addressUntil = now + 5
-            prompt = "Ready"
+            say("Go ahead.",urgent:true)
+            addressUntil = now + 8
         case .quiet:
             cancelRequest()
             quiet = true
-            prompt = "Important calls only"
+            say("Copy. Important calls only.",urgent:true)
         case .resume:
             quiet = false
-            prompt = "Normal radio"
+            say("Copy. Normal radio.",urgent:true)
         case .coach(let question): askCoach(question)
         case .ask(let topic):
             prompt = topic.title
@@ -538,44 +648,51 @@ final class Radio: ObservableObject {
         return snapshot
     }
 
-    func askStrategy(_ topic: StrategyTopic, question: String = "Should we attack or conserve?") {
+    func askStrategy(_ topic: StrategyTopic, question: String = "Should we attack or conserve?", why: Bool = false) {
         cancelRequest()
         let time = now
         guard time >= alerts.holdUntil, !voice.inCall else {
             strategyStatus = "Radio busy. Ask again after the call."
+            log.note("HELD  question \(topic.rawValue), radio busy",at:time)
             return
         }
         guard let snapshot = situation(at:time) else {
             strategyStatus = "Start the demo or drive in an active race for advice."
+            say("I need a live race for that.",urgent:true)
             return
         }
         if topic == .explain {
             if let advice, let (old,stamp,previousTopic) = lastAdvice, time-stamp < 15,
                old.compatible(with:snapshot), snapshot.choices(for:previousTopic).contains(where: { $0.move == advice.move }) {
-                say(advice.reason,urgent:true)
+                say(RaceAnswers.spoken(advice.reason),urgent:true)
+            } else if let (topic,asked) = lastTopic, time-asked < 60, let fresh = snapshot.choices(for:topic).first {
+                say(RaceAnswers.spoken(fresh.reason),urgent:true)
             } else {
-                say("Ask for a fresh strategy call.",urgent:true)
+                say("Why what? Ask me about a call.",urgent:true)
             }
             return
         }
         awaitingLoss = nil
+        lastTopic = (topic,time)
         var pending = StrategyRequest(initial:snapshot,topic:topic,started:time)
         let rank = useAI && snapshot.choices(for:topic).count > 1 && Strategist.available
         pending.ready = !rank
         request = pending
+        askedByButton = true
+        askedWhy = why
         strategyStatus = rank ? "Comparing options on iPhone…" : "Waiting for a clear radio window"
         guard rank else { return }
         reasoning = Task { @MainActor [weak self] in
             let choice = await Strategist.select(snapshot,topic:topic,question:question)
             guard !Task.isCancelled, let self, self.request?.started == time else { return }
-            guard self.now - time < 3 else { return }
+            guard self.now - time < 1.2 else { return }
             self.request?.selection = choice
             self.request?.ready = true
             self.strategyStatus = "Waiting for a clear radio window"
         }
     }
 
-    private func report(_ result: Advice, for situation: RaceSituation, topic: StrategyTopic, usedAI: Bool) {
+    private func report(_ result: Advice, for situation: RaceSituation, topic: StrategyTopic, usedAI: Bool, why: Bool = false) {
         conversation.remember(.strategy(topic),state:situation,move:result.move,at:now)
         if result.call == PitAssessment.lossQuestion {
             awaitingLoss = PitReply(asked:now,topic:topic,situation:situation)
@@ -584,7 +701,7 @@ final class Radio: ObservableObject {
         lastAdvice = (situation,now,topic)
         adviceSource = usedAI ? "On-device AI" : "Local rules"
         score(result,about:topic.rawValue)
-        say(result.call)
+        say(why && !result.reason.isEmpty ? result.call+" "+RaceAnswers.spoken(result.reason) : result.call)
     }
 
     // Keep a standing call on screen without repeating it aloud.
@@ -608,7 +725,11 @@ final class Radio: ObservableObject {
             if tireForecast != nil { tireForecast = nil }
             if safetyCarPlan != nil { safetyCarPlan = nil }
             if rainCall != nil { rainCall = nil }
-            if request != nil || advice != nil { resetStrategy() }
+            if request != nil || advice != nil {
+                let lost = askedByButton
+                resetStrategy()
+                if lost { say("Lost the race data for a second. Ask me again.") }
+            }
             return
         }
         safety.observe(race,lapsLeft:current.forecast?.lapsLeft,at:time)
@@ -634,19 +755,20 @@ final class Radio: ObservableObject {
             show(standing.call,for:current,topic:standing.topic,at:time)
         }
         let clear = radioClear(&race,time) != 0 && time >= alerts.holdUntil &&
-                    !voice.inCall && pendingLap == nil && turn == nil && UIApplication.shared.applicationState == .active
+                    !voice.inCall && pendingLap == nil && turn == nil && thinking == nil && queued == nil && UIApplication.shared.applicationState == .active
         // Seconds count for a box order, so it goes ahead of lap calls.
-        let orderClear = radioClear(&race,time) != 0 && time >= alerts.holdUntil && (!voice.inCall || routine) && turn == nil &&
+        let orderClear = radioClear(&race,time) != 0 && time >= alerts.holdUntil && (!voice.inCall || routine) && turn == nil && !answering &&
                          UIApplication.shared.applicationState == .active
         if let pending = request {
-            guard let result = pending.result(at:time,current:current) else {
-                let spoken = askedByButton
+            // If the race moved on meanwhile, answer for how it stands now. Never leave it unanswered.
+            guard let result = pending.result(at:time,current:current) ?? (current.session == pending.initial.session && time-pending.started < 15
+                                                                           ? current.choices(for:pending.topic).first.map { ($0,false) } : nil) else {
                 cancelRequest()
                 strategyStatus = "Race conditions changed or the call expired. Ask again."
-                if spoken { say("Things just changed. Ask me again.") }
+                say("Things just changed. Ask me again.")
                 return
             }
-            if !pending.ready && time-pending.started >= 3 {
+            if !pending.ready && time-pending.started >= 1.2 {
                 reasoning?.cancel()
                 request?.ready = true
                 strategyStatus = "Using local rules"
@@ -654,9 +776,10 @@ final class Radio: ObservableObject {
             // A question from the wheel is answered now, not at the next straight.
             let answerNow = askedByButton && turn == nil && !voice.inCall && time >= alerts.holdUntil
             guard clear || answerNow, pending.ready else { return }
+            let why = askedWhy
             cancelRequest()
             watch.acknowledged(at:time)
-            report(result.advice,for:current,topic:pending.topic,usedAI:result.usedAI)
+            report(result.advice,for:current,topic:pending.topic,usedAI:result.usedAI,why:why)
             return
         }
         if tacticalCalls, current.caution, !current.inPit, let call = current.safetyCar {
@@ -716,7 +839,7 @@ final class Radio: ObservableObject {
     }
 
     private func updateLapCall(_ time: Double) {
-        guard turn == nil, !askedByButton, let pendingLap else { return }
+        guard turn == nil, !answering, let pendingLap else { return }
         guard pendingLap.lap == race.lap, time < pendingLap.expires,
               race.caution == 0, race.paused == 0, race.pit == 0 else {
             self.pendingLap = nil
@@ -735,7 +858,8 @@ final class Radio: ObservableObject {
                 score(order,about:StrategyTopic.rain.rawValue)
             }
         } else if kind > 0 {
-            answer(kind,urgent:false)
+            let soon = windowOK(&race,time) != 0 && race.ideal <= race.lap+1
+            if kind == LAP_CALL, !soon, race.lap < race.total, let line = story.call(race) { say(line) } else { answer(kind,urgent:false) }
             routine = true
             if windowOK(&race,time) != 0, race.ideal == race.lap {
                 let tires = race.ownPlan != 0 && (16...18).contains(race.ownCompound) ? " for "+SafetyCarPlan.name(race.ownCompound) : ""
@@ -767,7 +891,7 @@ final class Radio: ObservableObject {
         guard coach.active else { if trial != nil { trial = nil }; return }
         // The map and corners must belong to the track being driven.
         if trialTrack.key != coach.log.key { trialTrack = coach.log }
-        let clear = radioClear(&race,time) != 0 && time >= alerts.holdUntil && !voice.inCall && turn == nil &&
+        let clear = radioClear(&race,time) != 0 && time >= alerts.holdUntil && !voice.inCall && turn == nil && !answering &&
                     UIApplication.shared.applicationState == .active
         if let line = coach.next(clear:clear,quiet:quiet) { say(line) }
         if trial != coach.board { trial = coach.board }
@@ -859,6 +983,8 @@ final class Radio: ObservableObject {
     }
 
     func stop() {
+        forget()
+        log.close()
         liveReport.interrupt()
         resetStrategy()
         if recording { save() }
@@ -901,6 +1027,10 @@ final class Radio: ObservableObject {
         fuel = FuelWatch()
         manualLoss = false
         stint = Stint()
+        story = LapStory()
+        lastQuery = nil
+        lastTopic = nil
+        micWarned = false
         tireForecast = nil
         gapHistory = GapHistory()
         last = 0
@@ -986,8 +1116,11 @@ final class Radio: ObservableObject {
     private func expireSignal(_ time: Double) {
         guard last > 0, time-last >= 3 else { return }
         endTurn()
+        forget()
         silence()
+        log.note("DATA  signal lost",at:time)
         last = 0
+        story = LapStory()
         resetStrategy()
         source = nil
         liveReport.interrupt()
@@ -1011,11 +1144,11 @@ final class Radio: ObservableObject {
     private func deliver(_ event: Int32, at time: Double) {
         let code = nextAlert(&alerts,&race,event,time)
         guard code > 0 else {
-            if turn == nil, !askedByButton, !voice.inCall, !heldAlerts.isEmpty { answer(heldAlerts.removeFirst(),urgent:true) }
+            if turn == nil, !answering, !voice.inCall, !heldAlerts.isEmpty { answer(heldAlerts.removeFirst(),urgent:true) }
             return
         }
         // Damage and penalties can wait for the driver to finish. A safety car can't.
-        if turn != nil || askedByButton, code == WING || code == TIME_PENALTY {
+        if turn != nil || answering, code == WING || code == TIME_PENALTY {
             if !heldAlerts.contains(code) { heldAlerts.append(code) }
             alerts.holdUntil = time
             return
@@ -1080,7 +1213,19 @@ final class Radio: ObservableObject {
             if capture.count >= 65536 { flushCapture() }
             if savedBytes >= 400000000 { save() }
         }
-        if !demo && session != race.uid { session = race.uid; updateLock() }
+        if !demo && session != race.uid {
+            session = race.uid
+            updateLock()
+            if RadioLog.enabled {
+                let stamp = DateFormatter()
+                stamp.locale = Locale(identifier:"en_US_POSIX")
+                stamp.dateFormat = "yyyy-MM-dd HH-mm-ss"
+                log.open(at:time,name:stamp.string(from:Date()))
+                log.note("START format \(race.format), question reader \(reader.map { $0.problem.map { "off: "+$0 } ?? $0.name } ?? "rules only"), hands-free \(handsFree), muted \(muted), quiet \(quiet), tactics \(tacticalCalls)",at:time)
+            }
+            reader?.prepare()
+        }
+        if !demo { log.packet(data,at:time) }
         guard !locked else { return true }
         let packet = Int(data[data.startIndex+6])
         updateCoach(packet:packet,at:time)
@@ -1088,6 +1233,7 @@ final class Radio: ObservableObject {
         updateReport(packet:packet,event:event,at:time)
         fuel.observe(race,packet:packet,event:event,at:time)
         stint.observe(race,packet:packet,event:event,at:time)
+        story.observe(race,packet:packet,at:time)
         pitStrategy.observe(race,packet:packet,event:event,at:time)
         updatePitLoss(packet:packet,at:time)
         rivals.observe(race,packet:packet,event:event,at:time)
@@ -1104,7 +1250,7 @@ final class Radio: ObservableObject {
         } else if packet == 2 {
             gapHistory.record(race,at:time)
         }
-        let unanswered = askedByButton
+        let unanswered = answering
         if event == CANCEL_CALL {
             heldAlerts = []
             // Entering the pits must not cut the driver off mid-question.
@@ -1114,7 +1260,7 @@ final class Radio: ObservableObject {
         // A question from the wheel still gets its answer when damage or a penalty arrives.
         if event >= 4 && event <= 10, !unanswered || event <= RED_FLAG { resetStrategy() }
         deliver(event,at:time)
-        if unanswered && event == CANCEL_CALL { say("Things just changed. Ask me again.") }
+        if unanswered && event == CANCEL_CALL && !answering { say("Things just changed. Ask me again.") }
         if event == 2 {
             pendingLap = (race.lap,time + 5)
         }
@@ -1160,6 +1306,9 @@ final class Radio: ObservableObject {
             board = Board(race,time,trends:(nil,nil))
             status = "Season pass needed"
             return
+        }
+        if let waiting = queued {
+            if time >= waiting.until { queued = nil; say("Ask me that again.") } else if !alertRunning(time), !voice.inCall { queued = nil; respond(waiting.query) }
         }
         deliver(0,at:time)
         updateStrategy(time)

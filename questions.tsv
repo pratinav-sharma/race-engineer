@@ -1,0 +1,66 @@
+can these tires go all the way	tiresToFinish	none	no
+why should we not pit under the safety car	safetyCar	none	yes
+what's the gap between the car behind	gap	behind	no
+what's the gap to the car in front	gap	ahead	no
+how far back is the guy behind	gap	behind	no
+how far off the lead am I	gap	leader	no
+what's the gap to the leader	gap	leader	no
+who's behind me and how close	gap	behind	no
+is he going to catch me	closing	behind	no
+are we pulling away from the car behind	closing	behind	no
+am I catching the guy in front	closing	ahead	no
+is anyone closing on me	closing	behind	no
+how are my tires looking	tireWear	none	no
+how bad is the tire wear	tireWear	none	no
+will my tires make it to the finish	tiresToFinish	none	no
+can I get to the end on this set	tiresToFinish	none	no
+do we need to stop again or can these go to the end	tiresToFinish	none	no
+how many laps have I got left in these tires	tireLife	none	no
+how long will these softs last	tireLife	none	no
+what tires is the car in front on	rivalTires	ahead	no
+what's the guy behind me running are they softs	rivalTires	behind	no
+how old are the tires on the car ahead	rivalTires	ahead	no
+what did the car ahead do last lap	rivalPace	ahead	no
+is the car behind faster than me	rivalPace	behind	no
+am I quicker than the car in front	rivalPace	ahead	no
+should I pit now	pitStop	none	no
+when are we going to box	pitStop	none	no
+why aren't we pitting	pitStop	none	yes
+should we come in this lap	pitStop	none	no
+are we on a one stop or a two stop	racePlan	none	no
+how many more stops do we have	racePlan	none	no
+what's our strategy for the rest of the race how many stops	racePlan	none	no
+what do we do if there's a safety car	safetyCar	none	no
+should we box under this safety car	safetyCar	none	no
+why are we staying out under the safety car	safetyCar	none	yes
+can we undercut the car ahead	undercut	any	no
+would an overcut work here	overcut	any	no
+if I pit now where do I come out	pitExit	none	no
+will I come out in traffic	pitExit	none	no
+did the car behind just pit	rivalStop	behind	no
+has the guy in front stopped yet	rivalStop	ahead	no
+is it going to rain	rain	none	no
+when is the rain coming	rain	none	no
+do we need inters	rain	none	no
+do I have enough fuel	fuel	none	no
+should I be lifting and coasting	fuel	none	no
+how much battery have I got	battery	none	no
+am I low on energy	battery	none	no
+can I use overtake mode	overtakeMode	none	no
+should I attack or hold station	attackOrDefend	none	no
+can I push now	attackOrDefend	none	no
+should I defend from this guy	attackOrDefend	any	no
+is my front wing okay	wingDamage	none	no
+I hit someone is there any damage	wingDamage	none	no
+do I have any penalties	penalties	none	no
+how many seconds of penalties am I on	penalties	none	no
+what place am I in	position	none	no
+what position are we	position	none	no
+how many laps left	lapsLeft	none	no
+what lap is this	lapsLeft	none	no
+what was my last lap time	lapTime	none	no
+how was my pace on that lap	lapTime	none	no
+where am I losing time	findTime	none	no
+what do you want for dinner	unclear	none	no
+can you pass me the remote	unclear	none	no
+did you see that movie last night	unclear	none	no

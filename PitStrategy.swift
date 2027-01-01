@@ -140,7 +140,7 @@ struct PitStrategy {
                 let done = Response("No more stops planned.","Our plan reaches the finish on these tires.")
                 return result(done,done,done)
             }
-            let missing = Response("What lap does the game suggest?","No confirmed game window for a strategy change.")
+            let missing = Response("No pit window right now.","Our own plan needs two clean laps of tire wear.")
             return result(missing,missing,missing)
         }
 

@@ -1,0 +1,38 @@
+is this set going to see me home	tiresToFinish	none	no
+can we nurse these to the flag	tiresToFinish	none	no
+do I have to come in again or am I good to the end	tiresToFinish	none	no
+how are the fronts holding up	tireWear	none	no
+which tire is the worst	tireWear	none	no
+how many laps can I squeeze out of these	tireLife	none	no
+how close is the car behind now	gap	behind	no
+what's my lead over second	gap	behind	no
+what's the distance to P1	gap	leader	no
+am I dropping the guy behind	closing	behind	no
+is he reeling me in	closing	behind	no
+are we gaining on the car ahead	closing	ahead	no
+what lap times is the car behind setting	rivalPace	behind	no
+is the leader faster than us	rivalPace	leader	no
+which compound is the car behind using	rivalTires	behind	no
+box now or stay out	pitStop	none	no
+what lap do you want me to stop	pitStop	none	no
+why did you not call me in	pitStop	none	yes
+give me the strategy how many stops	racePlan	none	no
+safety car's out do we box	safetyCar	none	no
+why stay out when everyone pits behind the safety car	safetyCar	none	yes
+would stopping before him get us the place	undercut	any	no
+will I hit traffic if I box	pitExit	none	no
+has the car ahead changed tires yet	rivalStop	ahead	no
+is the weather going to turn	rain	none	no
+can I go flat out on fuel	fuel	none	no
+do I have enough battery to defend	battery	none	no
+should I be attacking this guy	attackOrDefend	any	no
+did that contact break anything	wingDamage	none	no
+how many penalty seconds do I have	penalties	none	no
+what's my place	position	none	no
+how many laps to the finish	lapsLeft	none	no
+how did that last lap look	lapTime	none	no
+where am I slow compared to my best	findTime	none	no
+did you feed the dog	unclear	none	no
+what channel is the game on tonight	unclear	none	no
+is that Hamilton going for the move	unclear	none	no
+can we order pizza after this	unclear	none	no
