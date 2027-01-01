@@ -123,21 +123,22 @@ struct TalkPage: View {
     private func ready(_ button: WheelButton) -> some View {
         VStack(alignment:.leading,spacing:16) {
             HStack(spacing:14) {
-                Image(systemName:radio.talking ? "mic.fill" : "checkmark").font(.system(size:24,weight:.bold))
+                Image(systemName:radio.listening && radio.talking ? "mic.fill" : "checkmark").font(.system(size:24,weight:.bold))
                     .frame(width:30).accessibilityHidden(true)
                 VStack(alignment:.leading,spacing:0) {
-                    Text(radio.talking ? "Listening" : button.name).font(.display(27))
-                    Text(radio.talking ? "Ask your question" : "Your talk button").font(.text(14))
+                    Text(!radio.talking ? button.name : radio.listening ? "Listening" : "One moment").font(.display(27))
+                    Text(!radio.talking ? "Your talk button" : radio.listening ? "Ask your question" : "The mic is opening").font(.text(14))
                 }
                 Spacer(minLength:0)
             }
             .foregroundColor(Palette.carbon).padding(14).frame(maxWidth:.infinity,alignment:.leading)
-            .background(RoundedRectangle(cornerRadius:6).fill(radio.talking ? Palette.white : Palette.green))
+            .background(RoundedRectangle(cornerRadius:6).fill(radio.talking && radio.listening ? Palette.white : Palette.green))
             .accessibilityElement(children:.combine)
             Panel {
                 Text("Try it").font(.text(17,.bold))
                 Text("Press it, wait for the tone and say “battery”. You can also hold it while you talk. Press again to cancel.")
                     .foregroundColor(Palette.muted).fixedSize(horizontal:false,vertical:true)
+                if !radio.prompt.isEmpty { Text(radio.prompt).foregroundColor(Palette.amber).fixedSize(horizontal:false,vertical:true) }
                 if let latest = radio.transcript.first { Text(latest).font(.display(24)).fixedSize(horizontal:false,vertical:true) }
             }
             Text("To change it, press a different button.").foregroundColor(Palette.muted)

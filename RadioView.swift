@@ -13,7 +13,7 @@ struct RadioView: View {
     }
     private var mic: (title: String, detail: String) {
         if radio.locked { return ("Radio off","Your free races are done. It returns with the season pass.") }
-        if radio.talking { return ("Listening","Ask your question") }
+        if radio.talking { return radio.listening ? ("Listening","Ask your question") : ("One moment","The mic is opening") }
         if !radio.handsFree {
             guard b.connected else { return ("Mic off","You can talk once race data arrives") }
             return ("Talk to your engineer",radio.talkButton.map { "Press \($0.name), or tap here" } ?? "Tap here and ask")

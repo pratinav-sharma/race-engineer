@@ -443,9 +443,10 @@ final class Radio: ObservableObject {
             self.listening = false
             if let error {
                 self.turn = nil
-                self.handsFree = false
+                // The button and hands-free fail separately, so one does not switch off the other.
+                if !byButton { self.handsFree = false }
                 self.prompt = error
-                if byButton { self.say("Mic unavailable.",urgent:true) }
+                if byButton { self.say("I can’t hear you right now.",urgent:true) }
                 return
             }
             if byButton {
