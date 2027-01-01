@@ -91,7 +91,7 @@ struct RaceQuery: Equatable {
         let name = named(line)
         var topic = found
         // What another car is running or doing stays about that car, whatever else is named.
-        if let name, ![.rivalTires,.rivalStop,.rivalPace].contains(found) { topic = name }
+        if let name, name == .gap || ![.rivalTires,.rivalStop,.rivalPace].contains(found) { topic = name }
         // A count gets a count. Lasting to the flag is another question.
         if topic == .tireLife, !has("how many","how long","how much","lap","laps","life","left") { topic = .tiresToFinish }
         if calledIn, name == nil, [.unclear,.position].contains(topic) { topic = .pitStop }

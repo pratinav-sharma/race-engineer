@@ -61,6 +61,7 @@ import Foundation
                                    (.rivalTires,"is the car ahead on inters",RaceQuery(.rivalTires,.ahead)),
                                    (.rivalStop,"did he pit under the safety car",RaceQuery(.rivalStop)),
                                    (.pitStop,"box now to cover him",RaceQuery(.pitStop)),
+                                   (.rivalPace,"is the dude behind in DRS range",RaceQuery(.gap,.behind)),
                                    (.pitStop,"did he pit",RaceQuery(.rivalStop)),
                                    (.closing,"is he catching me since he changed tires",RaceQuery(.closing,.behind)),
                                    (.position,"what position did I come out in",RaceQuery(.position)),
