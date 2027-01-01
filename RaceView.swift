@@ -16,6 +16,7 @@ struct RaceView: View {
                         .frame(width:space.size.width*0.63)
                         .background(FieldBackground(kind:radio.call.kind,sideways:true).ignoresSafeArea())
                     VStack(alignment:.leading,spacing:0) {
+                        if let trial = radio.trial { TrialReadouts(trial:trial,log:radio.trialTrack,sideways:true) } else {
                         place
                         Spacer(minLength:4)
                         HStack(spacing:16) { gaps }
@@ -24,6 +25,7 @@ struct RaceView: View {
                         tireHeader
                         Spacer(minLength:4)
                         readouts(short:true)
+                        }
                     }.padding(.vertical,16).padding(.trailing,16).frame(maxWidth:.infinity,alignment:.leading)
                 }
             } else {
@@ -32,10 +34,16 @@ struct RaceView: View {
                         .frame(height:space.size.height*0.47)
                         .background(FieldBackground(kind:radio.call.kind).ignoresSafeArea(edges:.top))
                     // Small phones keep the call, position, gaps and tire life.
-                    ViewThatFits(in:.vertical) {
-                        details(wheels:true,footer:true)
-                        details(wheels:true,footer:false)
-                        details(wheels:false,footer:false)
+                    Group {
+                        if let trial = radio.trial {
+                            TrialReadouts(trial:trial,log:radio.trialTrack)
+                        } else {
+                            ViewThatFits(in:.vertical) {
+                                details(wheels:true,footer:true)
+                                details(wheels:true,footer:false)
+                                details(wheels:false,footer:false)
+                            }
+                        }
                     }.padding(.horizontal,20).padding(.vertical,8).frame(maxHeight:.infinity)
                 }
             }

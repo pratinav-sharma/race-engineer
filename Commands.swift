@@ -20,7 +20,12 @@ enum Question: Int32, CaseIterable {
     }
 }
 
+enum CoachQuestion: String, CaseIterable {
+    case focus = "Where to gain", lap = "Last lap", ideal = "Ideal lap", balance = "Balance"
+}
+
 enum RadioIntent: Equatable {
+    case coach(CoachQuestion)
     case follow(FollowUp)
     case pitLoss(Int, explicit: Bool)
     case ask(Question), quiet, resume, micOff, wake
@@ -103,6 +108,12 @@ enum RadioIntent: Equatable {
             return .strategy(.rivals,phrase)
         case "safety car plan", "what if there s a safety car", "what if there is a safety car",
              "what if we get a safety car": return .strategy(.safetyCar,phrase)
+        case "where am i losing time", "where can i gain time", "where can i find time", "what should i work on",
+             "coach me", "what am i doing wrong", "how do i go faster": return .coach(.focus)
+        case "how was that lap", "how was my lap", "how did i do": return .coach(.lap)
+        case "ideal lap", "what s my ideal lap", "how much time is left", "what s possible": return .coach(.ideal)
+        case "balance", "how s the balance", "how s my balance", "do i have understeer", "do i have oversteer",
+             "am i understeering", "am i oversteering": return .coach(.balance)
         case "rain", "weather", "forecast", "weather forecast", "any rain", "is it going to rain", "is rain coming",
              "when will it rain", "when does the rain start", "when will the rain stop", "when does it dry",
              "inters", "intermediates", "crossover", "are these the right tires", "are these the right tyres":
@@ -260,7 +271,7 @@ final class Commands {
             req.requiresOnDeviceRecognition = true
             req.shouldReportPartialResults = true
             req.contextualStrings = Question.allCases.map { $0.title } +
-                ["Am I catching him", "Is the car behind closing", "Should I push", "What if there's a safety car", "Should we box", "One stop or two", "What tires is he on", "Protect position", "Is it going to rain", "Should we go to inters"]
+                ["Am I catching him", "Is the car behind closing", "Should I push", "What if there's a safety car", "Should we box", "One stop or two", "What tires is he on", "Protect position", "Is it going to rain", "Should we go to inters", "Where am I losing time", "How was that lap", "How's the balance"]
             input.installTap(onBus: 0, bufferSize: 1024, format: format) { buffer, _ in req.append(buffer) }
             tapped = true
             engine.prepare()

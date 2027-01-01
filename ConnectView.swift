@@ -50,6 +50,7 @@ struct ConnectView: View {
             }.accessibilityElement(children:.combine)
             if !radio.demo {
                 Button("Run strategy demo, 58s") { radio.start(simulated:true,strategy:true) }.buttonStyle(PrimaryButton())
+                Button("Run time trial demo, 2 min") { radio.start(simulated:true,timeTrial:true) }.buttonStyle(QuietButton(wide:true))
             }
             HStack(spacing:8) {
                 Button("36s demo") { radio.start(simulated:true) }

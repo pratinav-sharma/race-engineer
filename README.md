@@ -51,6 +51,21 @@ After a race, Debrief lists each pit call the engineer made, whether you followe
 
 To score a new kind of call, pass its `Advice` to `score(_:about:)` in `Apex.swift` where it is spoken. Calls that go through `report(_:for:topic:usedAI:)` are scored already.
 
+## Time trial coach
+
+Start a time trial and the Race screen becomes a coach. No extra setup is needed. 20 Hz works, and 60 Hz catches shorter lockups.
+
+- **While you drive** it shows the live gap to your best lap and one thing to work on. Just before that corner it says so in a few words, such as “Next corner. Brake 10 meters later.” If the corner comes back quicker, it tells you what you gained.
+- **After each lap** you hear the gap, the corner that cost most and the fix.
+- **Debrief** keeps the latest session's last 12 laps: a track map drawn from your own driving, the time lost in every corner, and your braking point, slowest speed and throttle against your best pass.
+- **Ask** “Where am I losing time?”, “How was that lap?”, “What’s my ideal lap?” or “How’s the balance?”
+
+Every corner is compared with your own best pass through it, not with a model or another driver. The best lap and best corners on each track are kept on the iPhone, separately for wet and dry. A corner where you went outside track limits never counts as a best. After an invalid lap's first cut, later corners don't either. One corner is worked on for up to three laps before Apex moves on.
+
+**Limits.** Lockups, wheelspin, understeer and oversteer come from the slip of each tire. The limits in `CoachLimits` are starting estimates and have not been checked against real driving. Corners are named by type and sector because the game doesn't send turn numbers. The rival's lap time is shown, but not their driving. Record a time trial to help set the limits. Recordings made before this version don't contain the slip data.
+
+Try it without the game from the connection page: **Run time trial demo, 2 min**. Lap two locks up at the third corner and lap three fixes it.
+
 ## Talk from the wheel
 
 Press a button on your wheel or controller, wait for the tone and ask. It works with hands-free on or off, and without saying “Engineer”.

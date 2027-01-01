@@ -22,6 +22,8 @@ typedef struct {
     int usable; // A car pointing the same way on the same piece of track.
 } Near;
 
+typedef struct { uint32_t lapMS, sectorMS[3]; } LapRecord;
+
 typedef struct {
     uint64_t uid, retired;
     uint32_t frame[PACKETS];
@@ -53,6 +55,11 @@ typedef struct {
     int ownWorn; // Our plan ends with heavily worn tires, so a cheap stop is still welcome.
     int ownPlan, ownStops, ownCompound; // Our race plan is in use, its stops left, and the tires for the next.
     int format; // UDP format of this session, 2025 or 2026.
+    // Time trial coaching. Wheel order is rear left, rear right, front left, front right.
+    int timeTrial, sector; // Sector is 0, 1 or 2.
+    uint32_t currentMS;
+    float throttle, brake, steer, slip[4], slipAngle[4], worldX, worldZ; // Steering right is positive.
+    LapRecord best, personal, rival; // Packet 14. Zero time means none set.
     // Car Telemetry 2, format 2026 only. Valid while packet 16 is fresh.
     int rules26, aeroStraight, aeroAllowed, overtakeActive, overtakeAllowed, overtakeIn;
 } Race;
