@@ -548,6 +548,7 @@ struct LapCoach {
         let gain = Int((spent(old)-spent(lap.trace)).rounded())
         target.gained = gain
         focus = target
+        speaking = nil
         guard gain >= CoachLimits.loss else { return }
         praise = "Better. \(Self.words(gain)) gained."
         praised = false
@@ -630,7 +631,7 @@ struct LapCoach {
             if summary.isEmpty, room < 7, fits(line) {
                 target.cued = true
                 focus = target
-                speaking = (log.corners[index].apex,fix.cue)
+                speaking = (min(log.corners[index].end,log.corners[index].apex+130),fix.cue)
                 updateCall()
                 return line
             }
@@ -639,7 +640,7 @@ struct LapCoach {
                 summary = []
                 target.cued = true
                 focus = target
-                speaking = (log.corners[index].apex,fix.cue)
+                speaking = (min(log.corners[index].end,log.corners[index].apex+130),fix.cue)
                 updateCall()
                 return full
             }
@@ -710,8 +711,10 @@ struct LapCoach {
             next = RaceCall(.hold,"Time trial","Keep pushing","\(loss.corner.place) still costs \(Self.seconds(loss.milliseconds)). We’ll come back to it.")
         } else if let loss = limits {
             next = RaceCall(.hold,"Track limits","Keep it inside the lines","\(loss.corner.place). The rest was close to your best.")
+        } else if log.laps.count < 2 {
+            next = RaceCall(.hold,"Time trial","Benchmark set","Every corner is compared with it from here.")
         } else {
-            next = RaceCall(.hold,"Time trial","Keep pushing","No corner cost you more than 0.05s against your best.")
+            next = RaceCall(.hold,"Time trial","Keep pushing","Last lap no corner cost you more than 0.05s against your best.")
         }
         if board.call != next { board.call = next }
     }

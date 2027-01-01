@@ -100,6 +100,11 @@ private func feedAll(_ demo: TrialDemo, _ coach: inout LapCoach, session: UInt8 
         let last = feedAll(lastBad,&coach)
         precondition(last.contains { $0.line.contains("better.") || $0.line.hasPrefix("Better.") },"\(last)")
 
+        // One lap is a benchmark, not a verdict.
+        coach = LapCoach()
+        _ = feedAll(TrialDemo([[:]],tail:300),&coach)
+        precondition(coach.board.call.headline == "Benchmark set")
+
         // The same mistake every lap: never claim the lap was clean, even after moving on.
         let stuck = TrialDemo([[:]]+Array(repeating:[2:.init(slow:13,late:28,lock:true)],count:6),tail:380)
         coach = LapCoach()
